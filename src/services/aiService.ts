@@ -14,7 +14,8 @@ const STORAGE_KEYS = {
   DIRECT_GEMINI_KEY: '@sajuai_direct_gemini_key',
 };
 
-const ENV_DEFAULT_GEMINI_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+// 서버 프록시 주소 (비공개 API 키는 서버 환경변수 GEMINI_API_KEY에만 보관, 클라이언트 번들에는 키 미포함)
+const PROXY_ENDPOINT = process.env.EXPO_PUBLIC_ROAST_PROXY_URL || '/api/roast';
 
 export const FREE_INSTANT_MODEL_ID = 'free/instant-auto';
 
@@ -30,9 +31,9 @@ export const CURATED_MODELS: AiModelOption[] = [
   {
     id: FREE_INSTANT_MODEL_ID,
     provider: 'InstantFree',
-    name: 'Gemini 3 Flash 자동 엔진 (기본 · 로그인 없음)',
+    name: '자동 무료 AI 엔진 (기본 · 로그인 없음)',
     badge: '기본 탑재 · 무료',
-    desc: '심층 추론(Thinking)이 탑재된 최신 Gemini 3 Flash가 로그인 없이 즉시 사주를 해부합니다',
+    desc: '어르신도 로그인·키 입력 없이 버튼 한 번으로 즉시 사주 풀이를 받아보는 기본 엔진',
   },
   {
     id: 'anthropic/claude-sonnet-4',
@@ -238,12 +239,102 @@ export async function launchExternalAiBridge(
   }
 }
 
+async function readGeminiSseStream(
+  res: Response,
+  onStreamUpdate?: (partialText: string) => void
+): Promise<string> {
+  if (!res.body) throw new Error('Stream body unavailable');
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let accumulated = '';
+  let buffer = '';
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split('\n');
+    buffer = lines.pop() ?? '';
+
+    for (const rawLine of lines) {
+      const trimmed = rawLine.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const dataStr = trimmed.slice(5).trim();
+      if (!dataStr || dataStr === '[DONE]') continue;
+      try {
+        const parsed = JSON.parse(dataStr);
+        const parts = parsed?.candidates?.[0]?.content?.parts;
+        if (Array.isArray(parts)) {
+          for (const part of parts) {
+            if (typeof part?.text === 'string' && !part?.thought) {
+              accumulated += part.text;
+            }
+          }
+          if (accumulated.length > 0 && onStreamUpdate) {
+            onStreamUpdate(accumulated);
+          }
+        }
+      } catch {
+        // 청크 경계 무시
+      }
+    }
+  }
+
+  if (accumulated.trim().length < 40) {
+    throw new Error('Empty stream response');
+  }
+  return accumulated;
+}
+
 /**
- * 단일 Gemini 모델 호출 (웹에서는 실시간 SSE 스트리밍, 모바일/폴백에서는 일반 JSON 호출)
+ * 1순위: 서버리스 보안 프록시 (/api/roast — 서버 환경변수 GEMINI_API_KEY로 Gemini 3 Flash 호출)
  */
-async function callGeminiModelWithStream(
+async function tryServerGeminiProxy(
+  systemPrompt: string,
+  userPrompt: string,
+  onStreamUpdate?: (partialText: string) => void
+): Promise<string> {
+  const canUseRelative =
+    Platform.OS === 'web' &&
+    typeof window !== 'undefined' &&
+    !window.location.hostname.endsWith('github.io');
+
+  const isAbsoluteProxy = PROXY_ENDPOINT.startsWith('https://');
+  if (!canUseRelative && !isAbsoluteProxy) {
+    throw new Error('No server proxy configured on static github.io host');
+  }
+
+  const useStream = Platform.OS === 'web' && typeof ReadableStream !== 'undefined';
+  const res = await fetch(PROXY_ENDPOINT, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ systemPrompt, userPrompt, stream: useStream }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Proxy status ${res.status}`);
+  }
+
+  if (useStream) {
+    return await readGeminiSseStream(res, onStreamUpdate);
+  }
+
+  const json = await res.json();
+  const text = json?.candidates?.[0]?.content?.parts
+    ?.filter((p: { thought?: boolean }) => !p?.thought)
+    ?.map((p: { text?: string }) => p.text || '')
+    .join('');
+
+  if (!text) throw new Error('Empty proxy JSON');
+  if (onStreamUpdate) onStreamUpdate(text);
+  return text;
+}
+
+/**
+ * 사용자가 본인 기기(고급 설정)에 직접 저장한 Gemini 키로 호출 (Gemini 3 Flash -> 3.1 Flash Lite)
+ */
+async function callDirectGeminiWithFallback(
   geminiKey: string,
-  geminiModelName: string,
   systemPrompt: string,
   userPrompt: string,
   onStreamUpdate?: (partialText: string) => void
@@ -254,104 +345,113 @@ async function callGeminiModelWithStream(
     generationConfig: { temperature: 0.72 },
   };
 
-  if (Platform.OS === 'web' && typeof ReadableStream !== 'undefined' && onStreamUpdate) {
-    const sseUrl =
-      `https://generativelanguage.googleapis.com/v1beta/models/${geminiModelName}:streamGenerateContent` +
-      `?alt=sse&key=${encodeURIComponent(geminiKey)}`;
+  const models = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+  let lastErr: unknown = null;
 
-    const sseRes = await fetch(sseUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-
-    if (!sseRes.ok) {
-      const errBody = await sseRes.text();
-      throw new Error(`Gemini (${geminiModelName}) ${sseRes.status}: ${errBody.slice(0, 180)}`);
-    }
-
-    if (sseRes.body) {
-      const reader = sseRes.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let accumulated = '';
-      let buffer = '';
-
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() ?? '';
-
-        for (const rawLine of lines) {
-          const trimmed = rawLine.trim();
-          if (!trimmed.startsWith('data:')) continue;
-          const dataStr = trimmed.slice(5).trim();
-          if (!dataStr || dataStr === '[DONE]') continue;
-          try {
-            const parsed = JSON.parse(dataStr);
-            const parts = parsed?.candidates?.[0]?.content?.parts;
-            if (Array.isArray(parts)) {
-              for (const part of parts) {
-                if (typeof part?.text === 'string' && !part?.thought) {
-                  accumulated += part.text;
-                }
-              }
-              if (accumulated.length > 0) {
-                onStreamUpdate(accumulated);
-              }
-            }
-          } catch {
-            // 청크 경계 파싱 스킵
-          }
-        }
+  for (const modelName of models) {
+    try {
+      if (Platform.OS === 'web' && typeof ReadableStream !== 'undefined' && onStreamUpdate) {
+        const sseUrl =
+          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent` +
+          `?alt=sse&key=${encodeURIComponent(geminiKey)}`;
+        const sseRes = await fetch(sseUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (!sseRes.ok) throw new Error(`${modelName} HTTP ${sseRes.status}`);
+        return await readGeminiSseStream(sseRes, onStreamUpdate);
       }
 
-      if (accumulated.trim().length > 40) {
-        return accumulated;
-      }
+      const stdUrl =
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent` +
+        `?key=${encodeURIComponent(geminiKey)}`;
+      const res = await fetch(stdUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) throw new Error(`${modelName} HTTP ${res.status}`);
+      const json = await res.json();
+      const text = json?.candidates?.[0]?.content?.parts
+        ?.filter((p: { thought?: boolean }) => !p?.thought)
+        ?.map((p: { text?: string }) => p.text || '')
+        .join('');
+      if (!text) throw new Error('Empty response');
+      if (onStreamUpdate) onStreamUpdate(text);
+      return text;
+    } catch (e) {
+      lastErr = e;
     }
   }
 
-  // 안드로이드 네이티브 또는 스트리밍 미지원 환경 JSON 호출
-  const stdUrl =
-    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModelName}:generateContent` +
-    `?key=${encodeURIComponent(geminiKey)}`;
-  const response = await fetch(stdUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-
-  if (!response.ok) {
-    const errBody = await response.text();
-    throw new Error(`Gemini (${geminiModelName}) ${response.status}: ${errBody.slice(0, 180)}`);
-  }
-
-  const json = await response.json();
-  const text = json?.candidates?.[0]?.content?.parts
-    ?.filter((p: { thought?: boolean }) => !p?.thought)
-    ?.map((p: { text?: string }) => p.text || '')
-    .join('');
-
-  if (!text) {
-    throw new Error('Gemini 응답 본문이 비어 있습니다.');
-  }
-  if (onStreamUpdate) {
-    onStreamUpdate(text);
-  }
-  return text;
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini 호출 실패');
 }
 
 /**
- * Gemini 키 한도 초과 시 최후 안전망 무료 AI 엔드포인트
+ * 무인증 백업 추론 엔드포인트 (서버 프록시 미연결 환경용)
  */
 async function callBackupZeroLoginEndpoint(
   systemPrompt: string,
   userPrompt: string,
   onStreamUpdate?: (partialText: string) => void
 ): Promise<string> {
-  const response = await fetch('https://text.pollinations.ai/openai', {
+  const endpoint = 'https://text.pollinations.ai/openai';
+
+  if (Platform.OS === 'web' && typeof ReadableStream !== 'undefined' && onStreamUpdate) {
+    try {
+      const streamRes = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: 'openai-fast',
+          stream: true,
+          temperature: 0.7,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+
+      if (streamRes.ok && streamRes.body) {
+        const reader = streamRes.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let accumulated = '';
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const rawLine of lines) {
+            const trimmed = rawLine.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const payload = trimmed.slice(5).trim();
+            if (!payload || payload === '[DONE]') continue;
+            try {
+              const parsed = JSON.parse(payload);
+              const delta = parsed?.choices?.[0]?.delta?.content;
+              if (typeof delta === 'string' && delta.length > 0) {
+                accumulated += delta;
+                onStreamUpdate(accumulated);
+              }
+            } catch {
+              // 청크 스킵
+            }
+          }
+        }
+        if (accumulated.trim().length > 50) return accumulated;
+      }
+    } catch {
+      // 일반 호출로 전환
+    }
+  }
+
+  const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -369,21 +469,11 @@ async function callBackupZeroLoginEndpoint(
   }
   const json = await response.json();
   const content = json?.choices?.[0]?.message?.content;
-  if (!content) {
-    throw new Error('응답이 비어 있습니다.');
-  }
-  if (onStreamUpdate) {
-    onStreamUpdate(content);
-  }
+  if (!content) throw new Error('응답이 비어 있습니다.');
+  if (onStreamUpdate) onStreamUpdate(content);
   return content;
 }
 
-/**
- * 3중 무중단 AI 호출 엔진:
- * 1순위: Gemini 3 Flash (내장 키 또는 사용자 키 — 심층 추론 & 초고속 스트리밍)
- * 2순위: Gemini 3.1 Flash Lite (일시적 트래픽 스파이크 시 즉시 자동 전환)
- * 3순위: 무인증 백업 추론 서버 (일일 할당량 소진 시에도 서비스 무중단 보장)
- */
 export async function generateHardRoastAnalysis(params: {
   systemPrompt: string;
   userPrompt: string;
@@ -401,7 +491,7 @@ export async function generateHardRoastAnalysis(params: {
     onStreamUpdate,
   } = params;
 
-  // OpenRouter 로그인 후 Claude / GPT 모델을 명시적으로 선택한 경우
+  // OpenRouter 고급 모델 선택 시
   if (openRouterToken && modelId !== FREE_INSTANT_MODEL_ID) {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -425,35 +515,27 @@ export async function generateHardRoastAnalysis(params: {
       const errBody = await response.text();
       throw new Error(`OpenRouter 응답 오류 (${response.status}): ${errBody.slice(0, 200)}`);
     }
-
     const json = await response.json();
     const content = json?.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new Error('AI 응답 본문이 비어 있습니다.');
-    }
+    if (!content) throw new Error('AI 응답 본문이 비어 있습니다.');
     return content;
   }
 
-  // 기본 모드: 사용자 지정 Gemini 키 우선, 없으면 앱 내장 Gemini 키 자동 사용!
-  const activeGeminiKey = (directGeminiKey || ENV_DEFAULT_GEMINI_KEY).trim();
-
-  if (activeGeminiKey) {
-    const geminiFallbackChain = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
-    for (const modelName of geminiFallbackChain) {
-      try {
-        return await callGeminiModelWithStream(
-          activeGeminiKey,
-          modelName,
-          systemPrompt,
-          userPrompt,
-          onStreamUpdate
-        );
-      } catch (err) {
-        console.warn(`[Gemini Fallback] ${modelName} 호출 전환:`, err);
-      }
-    }
+  // 기기에 직접 입력된 Gemini 키가 있는 경우 우선 사용
+  if (directGeminiKey && directGeminiKey.trim()) {
+    return await callDirectGeminiWithFallback(
+      directGeminiKey.trim(),
+      systemPrompt,
+      userPrompt,
+      onStreamUpdate
+    );
   }
 
-  // 모든 Gemini 모델이 일시 한도 초과일 때 최후 백업 엔드포인트로 자동 연결
-  return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
+  // 1순위: 서버리스 보안 프록시 (/api/roast — Vercel 배포 시 Gemini 3 Flash 작동!)
+  try {
+    return await tryServerGeminiProxy(systemPrompt, userPrompt, onStreamUpdate);
+  } catch {
+    // 프록시가 아직 없는 정적 페이지에서는 무인증 백업 엔진으로 자동 처리
+    return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
+  }
 }

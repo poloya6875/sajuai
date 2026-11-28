@@ -29,9 +29,6 @@
       "favicon": "./assets/characters/master_roast_avatar.jpg",
       "bundler": "metro"
     },
-    "experiments": {
-      "baseUrl": "/sajuai"
-    },
     "plugins": [
       "expo-web-browser"
     ]
