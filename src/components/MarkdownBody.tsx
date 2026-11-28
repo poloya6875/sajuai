@@ -3,6 +3,7 @@ import { View, Text, StyleSheet } from 'react-native';
 
 interface Props {
   content: string;
+  largeText?: boolean;
 }
 
 function renderInlineBold(text: string, baseColor = '#E2E4EE') {
@@ -31,8 +32,11 @@ function renderInlineBold(text: string, baseColor = '#E2E4EE') {
   });
 }
 
-export const MarkdownBody: React.FC<Props> = ({ content }) => {
+export const MarkdownBody: React.FC<Props> = ({ content, largeText = false }) => {
   const lines = content.split('\n');
+  const bodySize = largeText ? 18 : 14.5;
+  const bodyLineHeight = largeText ? 29 : 23;
+  const subSize = largeText ? 19.5 : 16;
 
   return (
     <View style={styles.container}>
@@ -42,57 +46,79 @@ export const MarkdownBody: React.FC<Props> = ({ content }) => {
           return <View key={index} style={{ height: 8 }} />;
         }
 
-        // 구분선
         if (/^[-=_]{3,}$/.test(line)) {
           return <View key={index} style={styles.divider} />;
         }
 
-        // 소제목 ### 또는 ####
         if (line.startsWith('### ') || line.startsWith('#### ')) {
           const headingText = line.replace(/^#{3,4}\s+/, '');
           return (
-            <Text key={index} style={styles.subHeading}>
+            <Text key={index} style={[styles.subHeading, { fontSize: subSize }]}>
               {headingText}
             </Text>
           );
         }
 
-        // 인용구 > 또는 🔥 ROAST 강조줄
         if (line.startsWith('>') || line.includes('🔥') || line.includes('💥')) {
           const quoteText = line.replace(/^>\s*/, '');
           return (
             <View key={index} style={styles.roastQuoteBox}>
-              <Text style={styles.roastQuoteText}>
+              <Text
+                style={[
+                  styles.roastQuoteText,
+                  { fontSize: bodySize, lineHeight: bodyLineHeight },
+                ]}
+              >
                 {renderInlineBold(quoteText, '#FFE4E9')}
               </Text>
             </View>
           );
         }
 
-        // 불릿 리스트
         if (/^[•\-*]\s+/.test(line)) {
           const bulletBody = line.replace(/^[•\-*]\s+/, '');
           return (
             <View key={index} style={styles.bulletRow}>
-              <Text style={styles.bulletDot}>•</Text>
-              <Text style={styles.paragraphText}>{renderInlineBold(bulletBody)}</Text>
+              <Text style={[styles.bulletDot, { lineHeight: bodyLineHeight }]}>•</Text>
+              <Text
+                style={[
+                  styles.paragraphText,
+                  { fontSize: bodySize, lineHeight: bodyLineHeight },
+                ]}
+              >
+                {renderInlineBold(bulletBody)}
+              </Text>
             </View>
           );
         }
 
-        // 번호 리스트
         const numMatch = line.match(/^(\d+[.)])\s+(.*)$/);
         if (numMatch) {
           return (
             <View key={index} style={styles.bulletRow}>
-              <Text style={styles.numDot}>{numMatch[1]}</Text>
-              <Text style={styles.paragraphText}>{renderInlineBold(numMatch[2])}</Text>
+              <Text style={[styles.numDot, { lineHeight: bodyLineHeight }]}>
+                {numMatch[1]}
+              </Text>
+              <Text
+                style={[
+                  styles.paragraphText,
+                  { fontSize: bodySize, lineHeight: bodyLineHeight },
+                ]}
+              >
+                {renderInlineBold(numMatch[2])}
+              </Text>
             </View>
           );
         }
 
         return (
-          <Text key={index} style={styles.paragraphText}>
+          <Text
+            key={index}
+            style={[
+              styles.paragraphText,
+              { fontSize: bodySize, lineHeight: bodyLineHeight },
+            ]}
+          >
             {renderInlineBold(line)}
           </Text>
         );

@@ -18,8 +18,10 @@ import {
   SajuAnalysisPacket,
   calculatePrecisionSaju,
 } from './src/engine/sajuEngine';
+import { buildHardRoastPrompt } from './src/engine/roastPrompt';
 import {
   checkPendingWebOAuthCallback,
+  FREE_INSTANT_MODEL_ID,
   generateHardRoastAnalysis,
   getSavedAuthState,
   logoutOpenRouter,
@@ -36,13 +38,13 @@ const LAST_BIRTH_STORAGE_KEY = '@sajuai_last_birth_input';
 
 const DEFAULT_BIRTH_INPUT: BirthInput = {
   name: '',
-  year: 1995,
+  year: 1965,
   month: 5,
   day: 15,
-  calendarType: 'solar',
+  calendarType: 'lunar',
   isLeapMonth: false,
   hour: 14,
-  minute: 30,
+  minute: 0,
   hourUnknown: false,
   cityId: 'seoul',
   gender: 'male',
@@ -58,10 +60,10 @@ export default function App() {
   const [showForm, setShowForm] = useState<boolean>(true);
   const [validationError, setValidationError] = useState<string | null>(null);
 
-  // AI 인증 & 분석 상태
+  // AI 인증 & 분석 상태 (기본값: 로그인 불필요 무료 AI)
   const [openRouterToken, setOpenRouterToken] = useState<string | null>(null);
   const [directGeminiKey, setDirectGeminiKey] = useState<string | null>(null);
-  const [selectedModel, setSelectedModel] = useState<string>('google/gemini-2.5-flash');
+  const [selectedModel, setSelectedModel] = useState<string>(FREE_INSTANT_MODEL_ID);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [roastMarkdown, setRoastMarkdown] = useState<string>('');
   const [aiError, setAiError] = useState<string | null>(null);
@@ -69,7 +71,6 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
-        // 1. 저장된 출생 정보 복원 (OAuth 리다이렉트 복귀 시에도 바로 이어지도록)
         const savedInputJson = await AsyncStorage.getItem(LAST_BIRTH_STORAGE_KEY);
         if (savedInputJson) {
           const parsedInput: BirthInput = JSON.parse(savedInputJson);
@@ -78,13 +79,11 @@ export default function App() {
           setPacket(restoredPacket);
         }
 
-        // 2. 저장된 AI 인증 토큰 복원
         const auth = await getSavedAuthState();
         setOpenRouterToken(auth.openRouterToken);
         setDirectGeminiKey(auth.directGeminiKey);
         setSelectedModel(auth.selectedModel);
 
-        // 3. 웹 OAuth 콜백(?code=...) 확인 및 자동 토큰 교환
         const exchangedToken = await checkPendingWebOAuthCallback();
         if (exchangedToken) {
           setOpenRouterToken(exchangedToken);
@@ -98,6 +97,34 @@ export default function App() {
     })();
   }, []);
 
+  const executeRoast = async (
+    systemPrompt: string,
+    userPrompt: string,
+    overrideModelId?: string
+  ) => {
+    try {
+      setIsAnalyzing(true);
+      setAiError(null);
+      setRoastMarkdown('');
+      const resultMd = await generateHardRoastAnalysis({
+        systemPrompt,
+        userPrompt,
+        modelId: overrideModelId ?? selectedModel,
+        openRouterToken,
+        directGeminiKey,
+        onStreamUpdate: (partial) => {
+          setRoastMarkdown(partial);
+        },
+      });
+      setRoastMarkdown(resultMd);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : 'AI 분석 요청 중 오류가 발생했습니다.';
+      setAiError(msg);
+    } finally {
+      setIsAnalyzing(false);
+    }
+  };
+
   const handleCalculateSaju = async (newInput: BirthInput) => {
     try {
       setValidationError(null);
@@ -108,6 +135,10 @@ export default function App() {
       setAiError(null);
       setShowForm(false);
       await AsyncStorage.setItem(LAST_BIRTH_STORAGE_KEY, JSON.stringify(newInput));
+
+      // 어르신 원터치 UX: 출생정보 입력 후 버튼 한 번만 누르면 로그인 없이 즉시 AI 감정서 자동 실행!
+      const builtPrompts = buildHardRoastPrompt(computed);
+      void executeRoast(builtPrompts.systemPrompt, builtPrompts.userPrompt);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : '만세력 계산 중 오류가 발생했습니다.';
       setValidationError(msg);
@@ -130,6 +161,8 @@ export default function App() {
   const handleLogoutOpenRouter = async () => {
     await logoutOpenRouter();
     setOpenRouterToken(null);
+    setSelectedModel(FREE_INSTANT_MODEL_ID);
+    await saveSelectedModel(FREE_INSTANT_MODEL_ID);
   };
 
   const handleSelectModel = async (modelId: string) => {
@@ -140,26 +173,6 @@ export default function App() {
   const handleSaveDirectKey = async (key: string) => {
     await saveDirectGeminiKey(key);
     setDirectGeminiKey(key.trim() || null);
-  };
-
-  const handleRunInAppRoast = async (systemPrompt: string, userPrompt: string) => {
-    try {
-      setIsAnalyzing(true);
-      setAiError(null);
-      const resultMd = await generateHardRoastAnalysis({
-        systemPrompt,
-        userPrompt,
-        modelId: selectedModel,
-        openRouterToken,
-        directGeminiKey,
-      });
-      setRoastMarkdown(resultMd);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'AI 분석 요청 중 오류가 발생했습니다.';
-      setAiError(msg);
-    } finally {
-      setIsAnalyzing(false);
-    }
   };
 
   return (
@@ -175,24 +188,23 @@ export default function App() {
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            {/* 중앙 최대 폭 제한 (태블릿/웹에서도 모바일 앱 비율 유지) */}
             <View style={styles.centerColumn}>
-              {/* 히어로 배너 (현묵 도사 메인 캐릭터) */}
+              {/* 히어로 배너 */}
               <View style={styles.heroCard}>
                 <Image source={IMG_HERO} style={styles.heroImage} resizeMode="cover" />
                 <View style={styles.heroTextBox}>
                   <View style={styles.heroTopPillRow}>
-                    <Text style={styles.heroModePill}>🔥 HARD ROAST MODE 10/10</Text>
-                    <Text style={styles.heroSubPill}>자평진전 × 실전명리 교차검증</Text>
+                    <Text style={styles.heroModePill}>🔥 회원가입 · 로그인 없음 (무료)</Text>
+                    <Text style={styles.heroSubPill}>정통 만세력 × 실전명리</Text>
                   </View>
                   <Text style={styles.heroTitle}>현묵(玄墨) 초정밀 사주 감정소</Text>
                   <Text style={styles.heroQuote}>
-                    {`“듣기 좋은 위로 따윈 기대하지 마라. 네 사주 원국에 박힌 행동 패턴과 자기모순만 정확히 도려내 주지.”`}
+                    {`“듣기 좋은 위로 따윈 기대하지 마라. 네 사주 원국에 박힌 행동 패턴과 대운 흐름을 정확히 짚어 주지.”`}
                   </Text>
                 </View>
               </View>
 
-              {/* 결과 화면일 때 출생정보 접기/펼치기 전환 바 */}
+              {/* 결과 화면일 때 출생정보 수정 바 */}
               {packet && !showForm && (
                 <TouchableOpacity
                   style={styles.editBirthBar}
@@ -200,7 +212,7 @@ export default function App() {
                   activeOpacity={0.85}
                 >
                   <Text style={styles.editBirthText}>
-                    ✏️ 다른 사주 넣기 / 출생정보·매운맛 수정하기
+                    ✏️ 다른 가족 · 지인 사주 넣기 / 생년월일 수정하기
                   </Text>
                 </TouchableOpacity>
               )}
@@ -214,19 +226,18 @@ export default function App() {
                 />
               )}
 
-              {/* 이미 계산된 원국이 있고 폼이 열려 있을 때 결과로 돌아가기 버튼 */}
               {packet && showForm && (
                 <TouchableOpacity
                   style={styles.backToResultBtn}
                   onPress={() => setShowForm(false)}
                 >
                   <Text style={styles.backToResultText}>
-                    기존 산출된 원국 & 리포트 바로 보기 ▼
+                    방금 본 사주 원국 & 풀이 결과로 돌아가기 ▼
                   </Text>
                 </TouchableOpacity>
               )}
 
-              {/* 정밀 만세력 원국표 + 현묵 도사 팩폭 허브 & 리포트 */}
+              {/* 정밀 만세력 원국표 + 현묵 도사 자동 AI 감정서 */}
               {packet && !showForm && (
                 <>
                   <SajuPillarBoard packet={packet} />
@@ -239,7 +250,7 @@ export default function App() {
                     onLoginOpenRouter={handleLoginOpenRouter}
                     onLogoutOpenRouter={handleLogoutOpenRouter}
                     onSaveDirectKey={handleSaveDirectKey}
-                    onRunInAppRoast={handleRunInAppRoast}
+                    onRunInAppRoast={(sys, usr) => executeRoast(sys, usr)}
                     isAnalyzing={isAnalyzing}
                     roastMarkdown={roastMarkdown}
                     onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
@@ -306,20 +317,20 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   heroModePill: {
-    backgroundColor: '#2C0F1B',
-    color: '#FF4D6D',
-    fontSize: 11,
+    backgroundColor: '#102A20',
+    color: '#6EE7B7',
+    fontSize: 11.5,
     fontWeight: '900',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#E11D48',
+    borderColor: '#10B981',
   },
   heroSubPill: {
     backgroundColor: '#1F1B12',
     color: '#F3CF7A',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
     paddingHorizontal: 8,
     paddingVertical: 3,
@@ -334,23 +345,23 @@ const styles = StyleSheet.create({
     letterSpacing: -0.4,
   },
   heroQuote: {
-    color: '#94A3B8',
-    fontSize: 13,
-    lineHeight: 19,
+    color: '#CBD5E1',
+    fontSize: 13.5,
+    lineHeight: 20,
   },
   editBirthBar: {
     backgroundColor: '#171A29',
     borderRadius: 12,
-    paddingVertical: 11,
+    paddingVertical: 13,
     paddingHorizontal: 14,
     borderWidth: 1,
-    borderColor: '#2F3552',
+    borderColor: '#D4AF37',
     alignItems: 'center',
   },
   editBirthText: {
     color: '#F3CF7A',
-    fontSize: 13,
-    fontWeight: '800',
+    fontSize: 14.5,
+    fontWeight: '900',
   },
   backToResultBtn: {
     paddingVertical: 8,
@@ -358,7 +369,7 @@ const styles = StyleSheet.create({
   },
   backToResultText: {
     color: '#94A3B8',
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '700',
   },
   footer: {

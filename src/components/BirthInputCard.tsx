@@ -423,7 +423,7 @@ export const BirthInputCard: React.FC<Props> = ({
         onPress={handleCalculate}
         activeOpacity={0.85}
       >
-        <Text style={styles.submitBtnText}>🔥 만세력 정밀 원국 산출 & 현묵 도사 소환</Text>
+        <Text style={styles.submitBtnText}>🔥 내 사주 풀이 바로 보기 (무료 · 로그인 없음)</Text>
       </TouchableOpacity>
     </View>
   );
