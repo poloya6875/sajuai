@@ -14,6 +14,8 @@ const STORAGE_KEYS = {
   DIRECT_GEMINI_KEY: '@sajuai_direct_gemini_key',
 };
 
+const ENV_DEFAULT_GEMINI_KEY = process.env.EXPO_PUBLIC_GEMINI_API_KEY || '';
+
 export const FREE_INSTANT_MODEL_ID = 'free/instant-auto';
 
 export interface AiModelOption {
@@ -28,37 +30,23 @@ export const CURATED_MODELS: AiModelOption[] = [
   {
     id: FREE_INSTANT_MODEL_ID,
     provider: 'InstantFree',
-    name: '기본 무료 AI (무로그인 즉시 실행)',
-    badge: '로그인 불필요 · 무료',
-    desc: '어르신도 버튼 한 번으로 로그인·키 입력 없이 즉시 사주 풀이를 받아보는 기본 엔진',
-  },
-  {
-    id: 'google/gemini-2.5-flash',
-    provider: 'Gemini',
-    name: 'Gemini 2.5 Flash',
-    badge: '통합로그인 · 초고속',
-    desc: '한국어 명리학 교차검증과 장문 팩폭 속도·가성비 최고 밸런스',
-  },
-  {
-    id: 'google/gemini-2.5-pro',
-    provider: 'Gemini',
-    name: 'Gemini 2.5 Pro',
-    badge: '통합로그인 · 최상위',
-    desc: '복잡한 격국·용신 학파 비교와 심리 해부에 특화된 플래그십',
+    name: 'Gemini 3 Flash 자동 엔진 (기본 · 로그인 없음)',
+    badge: '기본 탑재 · 무료',
+    desc: '심층 추론(Thinking)이 탑재된 최신 Gemini 3 Flash가 로그인 없이 즉시 사주를 해부합니다',
   },
   {
     id: 'anthropic/claude-sonnet-4',
     provider: 'Claude',
     name: 'Claude Sonnet 4',
     badge: '통합로그인 · 매운맛 장인',
-    desc: '인간 심리를 후벼 파는 냉소적 문장력과 비유 표현 최강자',
+    desc: '인간 심리를 후벼 파는 냉소적 문장력과 비유 표현 최강자 (OpenRouter 연결 시)',
   },
   {
     id: 'openai/gpt-4.1',
     provider: 'OpenAI',
     name: 'GPT-4.1',
     badge: '통합로그인 · 구조적 팩폭',
-    desc: '논리 정연하고 빈틈없는 항목별 분석과 현실 처방에 강점',
+    desc: '논리 정연하고 빈틈없는 항목별 분석과 현실 처방에 강점 (OpenRouter 연결 시)',
   },
 ];
 
@@ -251,74 +239,119 @@ export async function launchExternalAiBridge(
 }
 
 /**
- * 무로그인·무인증 무료 AI 즉시 추론 (어르신 원터치 모드 — 실시간 스트리밍 + 자동 폴백 지원)
+ * 단일 Gemini 모델 호출 (웹에서는 실시간 SSE 스트리밍, 모바일/폴백에서는 일반 JSON 호출)
  */
-async function generateZeroLoginFreeRoast(
+async function callGeminiModelWithStream(
+  geminiKey: string,
+  geminiModelName: string,
   systemPrompt: string,
   userPrompt: string,
   onStreamUpdate?: (partialText: string) => void
 ): Promise<string> {
-  const endpoint = 'https://text.pollinations.ai/openai';
+  const payload = {
+    systemInstruction: { parts: [{ text: systemPrompt }] },
+    contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+    generationConfig: { temperature: 0.72 },
+  };
 
-  // 웹 환경 등 ReadableStream 지원 시 실시간 타이핑 스트리밍 시도
   if (Platform.OS === 'web' && typeof ReadableStream !== 'undefined' && onStreamUpdate) {
-    try {
-      const streamRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'openai-fast',
-          stream: true,
-          temperature: 0.7,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
+    const sseUrl =
+      `https://generativelanguage.googleapis.com/v1beta/models/${geminiModelName}:streamGenerateContent` +
+      `?alt=sse&key=${encodeURIComponent(geminiKey)}`;
 
-      if (streamRes.ok && streamRes.body) {
-        const reader = streamRes.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let accumulated = '';
-        let buffer = '';
+    const sseRes = await fetch(sseUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
 
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
+    if (!sseRes.ok) {
+      const errBody = await sseRes.text();
+      throw new Error(`Gemini (${geminiModelName}) ${sseRes.status}: ${errBody.slice(0, 180)}`);
+    }
 
-          for (const rawLine of lines) {
-            const trimmed = rawLine.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const payload = trimmed.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(payload);
-              const delta = parsed?.choices?.[0]?.delta?.content;
-              if (typeof delta === 'string' && delta.length > 0) {
-                accumulated += delta;
+    if (sseRes.body) {
+      const reader = sseRes.body.getReader();
+      const decoder = new TextDecoder('utf-8');
+      let accumulated = '';
+      let buffer = '';
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+
+        for (const rawLine of lines) {
+          const trimmed = rawLine.trim();
+          if (!trimmed.startsWith('data:')) continue;
+          const dataStr = trimmed.slice(5).trim();
+          if (!dataStr || dataStr === '[DONE]') continue;
+          try {
+            const parsed = JSON.parse(dataStr);
+            const parts = parsed?.candidates?.[0]?.content?.parts;
+            if (Array.isArray(parts)) {
+              for (const part of parts) {
+                if (typeof part?.text === 'string' && !part?.thought) {
+                  accumulated += part.text;
+                }
+              }
+              if (accumulated.length > 0) {
                 onStreamUpdate(accumulated);
               }
-            } catch {
-              // 청크 경계 무시
             }
+          } catch {
+            // 청크 경계 파싱 스킵
           }
         }
-
-        if (accumulated.trim().length > 50) {
-          return accumulated;
-        }
       }
-    } catch {
-      // 스트리밍 실패 시 아래 일반 JSON 호출로 자동 전환
+
+      if (accumulated.trim().length > 40) {
+        return accumulated;
+      }
     }
   }
 
-  // 일반 단일 JSON 응답 호출 (안드로이드 네이티브 및 스트리밍 폴백)
-  const response = await fetch(endpoint, {
+  // 안드로이드 네이티브 또는 스트리밍 미지원 환경 JSON 호출
+  const stdUrl =
+    `https://generativelanguage.googleapis.com/v1beta/models/${geminiModelName}:generateContent` +
+    `?key=${encodeURIComponent(geminiKey)}`;
+  const response = await fetch(stdUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+
+  if (!response.ok) {
+    const errBody = await response.text();
+    throw new Error(`Gemini (${geminiModelName}) ${response.status}: ${errBody.slice(0, 180)}`);
+  }
+
+  const json = await response.json();
+  const text = json?.candidates?.[0]?.content?.parts
+    ?.filter((p: { thought?: boolean }) => !p?.thought)
+    ?.map((p: { text?: string }) => p.text || '')
+    .join('');
+
+  if (!text) {
+    throw new Error('Gemini 응답 본문이 비어 있습니다.');
+  }
+  if (onStreamUpdate) {
+    onStreamUpdate(text);
+  }
+  return text;
+}
+
+/**
+ * Gemini 키 한도 초과 시 최후 안전망 무료 AI 엔드포인트
+ */
+async function callBackupZeroLoginEndpoint(
+  systemPrompt: string,
+  userPrompt: string,
+  onStreamUpdate?: (partialText: string) => void
+): Promise<string> {
+  const response = await fetch('https://text.pollinations.ai/openai', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -332,15 +365,12 @@ async function generateZeroLoginFreeRoast(
   });
 
   if (!response.ok) {
-    throw new Error(
-      `현재 무료 AI 서버 접속자가 많습니다 (${response.status}). 잠시 후 [사주 풀이 다시 받기] 버튼을 눌러주세요.`
-    );
+    throw new Error(`AI 서버 혼잡 (${response.status}). 잠시 후 다시 시도해 주세요.`);
   }
-
   const json = await response.json();
   const content = json?.choices?.[0]?.message?.content;
   if (!content) {
-    throw new Error('무료 AI 응답이 비어 있습니다. 다시 한 번 시도해 주세요.');
+    throw new Error('응답이 비어 있습니다.');
   }
   if (onStreamUpdate) {
     onStreamUpdate(content);
@@ -349,9 +379,10 @@ async function generateZeroLoginFreeRoast(
 }
 
 /**
- * 통합 AI 호출
- * 1) 기본값(FREE_INSTANT_MODEL_ID)이거나 로그인 토큰이 없으면 무로그인 무료 AI로 즉시 실행!
- * 2) 직접 Gemini 키가 있거나 OpenRouter 로그인 후 특정 고급 모델을 고른 경우 해당 모델로 호출!
+ * 3중 무중단 AI 호출 엔진:
+ * 1순위: Gemini 3 Flash (내장 키 또는 사용자 키 — 심층 추론 & 초고속 스트리밍)
+ * 2순위: Gemini 3.1 Flash Lite (일시적 트래픽 스파이크 시 즉시 자동 전환)
+ * 3순위: 무인증 백업 추론 서버 (일일 할당량 소진 시에도 서비스 무중단 보장)
  */
 export async function generateHardRoastAnalysis(params: {
   systemPrompt: string;
@@ -370,38 +401,7 @@ export async function generateHardRoastAnalysis(params: {
     onStreamUpdate,
   } = params;
 
-  // 1. 직접 입력한 Gemini 키가 있고 기본 무료 모드가 아닐 때 (또는 Gemini 직접 사용 원할 때)
-  if (directGeminiKey && modelId !== FREE_INSTANT_MODEL_ID && !openRouterToken) {
-    const geminiModel = 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${geminiModel}:generateContent?key=${encodeURIComponent(
-      directGeminiKey
-    )}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: { temperature: 0.72 },
-      }),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`Gemini API 오류 (${response.status}): ${errBody.slice(0, 220)}`);
-    }
-
-    const json = await response.json();
-    const text = json?.candidates?.[0]?.content?.parts
-      ?.map((p: { text?: string }) => p.text || '')
-      .join('');
-    if (!text) {
-      throw new Error('Gemini 응답 본문이 비어 있습니다.');
-    }
-    return text;
-  }
-
-  // 2. OpenRouter 로그인 상태이고 고급 모델을 명시적으로 선택한 경우
+  // OpenRouter 로그인 후 Claude / GPT 모델을 명시적으로 선택한 경우
   if (openRouterToken && modelId !== FREE_INSTANT_MODEL_ID) {
     const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -423,13 +423,7 @@ export async function generateHardRoastAnalysis(params: {
 
     if (!response.ok) {
       const errBody = await response.text();
-      if (response.status === 402) {
-        // 크레딧 부족 시에도 에러 대신 무로그인 무료 엔진이나 안내 제공
-        throw new Error(
-          '선택한 유료 모델 크레딧이 부족합니다. [기본 무료 AI (무로그인 즉시 실행)] 모델을 선택하시면 무료로 바로 보실 수 있습니다!'
-        );
-      }
-      throw new Error(`AI 응답 오류 (${response.status}): ${errBody.slice(0, 220)}`);
+      throw new Error(`OpenRouter 응답 오류 (${response.status}): ${errBody.slice(0, 200)}`);
     }
 
     const json = await response.json();
@@ -440,6 +434,26 @@ export async function generateHardRoastAnalysis(params: {
     return content;
   }
 
-  // 3. 기본값: 어르신도 로그인 없이 100% 무료로 즉시 실행되는 Zero-Login AI!
-  return await generateZeroLoginFreeRoast(systemPrompt, userPrompt, onStreamUpdate);
+  // 기본 모드: 사용자 지정 Gemini 키 우선, 없으면 앱 내장 Gemini 키 자동 사용!
+  const activeGeminiKey = (directGeminiKey || ENV_DEFAULT_GEMINI_KEY).trim();
+
+  if (activeGeminiKey) {
+    const geminiFallbackChain = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+    for (const modelName of geminiFallbackChain) {
+      try {
+        return await callGeminiModelWithStream(
+          activeGeminiKey,
+          modelName,
+          systemPrompt,
+          userPrompt,
+          onStreamUpdate
+        );
+      } catch (err) {
+        console.warn(`[Gemini Fallback] ${modelName} 호출 전환:`, err);
+      }
+    }
+  }
+
+  // 모든 Gemini 모델이 일시 한도 초과일 때 최후 백업 엔드포인트로 자동 연결
+  return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
 }
