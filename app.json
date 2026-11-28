@@ -5,10 +5,10 @@
     "scheme": "sajuai",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/characters/master_roast_avatar.jpg",
+    "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
     "splash": {
-      "image": "./assets/characters/master_hero.jpg",
+      "image": "./assets/characters/master_hero.png",
       "resizeMode": "contain",
       "backgroundColor": "#08090F"
     },
@@ -21,16 +21,17 @@
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",
-        "foregroundImage": "./assets/characters/master_roast_avatar.jpg"
+        "foregroundImage": "./assets/characters/master_roast_avatar.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/characters/master_roast_avatar.jpg",
+      "favicon": "./assets/characters/master_roast_avatar.png",
       "bundler": "metro"
     },
     "plugins": [
-      "expo-web-browser"
+      "expo-web-browser",
+      "./plugins/withShortCmakePath"
     ]
   }
 }

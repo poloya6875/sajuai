@@ -521,21 +521,30 @@ export async function generateHardRoastAnalysis(params: {
     return content;
   }
 
-  // 기기에 직접 입력된 Gemini 키가 있는 경우 우선 사용
-  if (directGeminiKey && directGeminiKey.trim()) {
-    return await callDirectGeminiWithFallback(
-      directGeminiKey.trim(),
-      systemPrompt,
-      userPrompt,
-      onStreamUpdate
-    );
+  // 기기 직접 입력 키 또는 로컬 APK 빌드 시 주입된 Gemini 키 우선 사용
+  const activeLocalGeminiKey = (
+    directGeminiKey ||
+    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
+    ''
+  ).trim();
+
+  if (activeLocalGeminiKey) {
+    try {
+      return await callDirectGeminiWithFallback(
+        activeLocalGeminiKey,
+        systemPrompt,
+        userPrompt,
+        onStreamUpdate
+      );
+    } catch (err) {
+      console.warn('[Gemini Direct Fallback] 전환:', err);
+    }
   }
 
-  // 1순위: 서버리스 보안 프록시 (/api/roast — Vercel 배포 시 Gemini 3 Flash 작동!)
+  // 서버리스 보안 프록시 (/api/roast) 시도 후 실패 시 무인증 백업 엔진 자동 전환
   try {
     return await tryServerGeminiProxy(systemPrompt, userPrompt, onStreamUpdate);
   } catch {
-    // 프록시가 아직 없는 정적 페이지에서는 무인증 백업 엔진으로 자동 처리
     return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
   }
 }
