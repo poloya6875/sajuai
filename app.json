@@ -1,25 +1,39 @@
 {
   "expo": {
-    "name": "_scaffold",
-    "slug": "_scaffold",
+    "name": "현묵: 초정밀 사주 ROAST",
+    "slug": "sajuai-hard-roast",
+    "scheme": "sajuai",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "icon": "./assets/characters/master_roast_avatar.jpg",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "image": "./assets/characters/master_hero.jpg",
+      "resizeMode": "contain",
+      "backgroundColor": "#08090F"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.hyunmuk.sajuroast"
     },
     "android": {
+      "package": "com.hyunmuk.sajuroast",
+      "backgroundColor": "#08090F",
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#08090F",
+        "foregroundImage": "./assets/characters/master_roast_avatar.jpg"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/characters/master_roast_avatar.jpg",
+      "bundler": "metro"
+    },
+    "experiments": {
+      "baseUrl": "/sajuai"
+    },
+    "plugins": [
+      "expo-web-browser"
+    ]
   }
 }

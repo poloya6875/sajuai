@@ -1,0 +1,296 @@
+import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
+
+function formatPillarLine(p: PillarDetail | null, fallbackLabel = '시주'): string {
+  if (!p) {
+    return `• ${fallbackLabel}: [출생시간 미상 — 임의 추정 금지, 삼주(三柱) 범위에서만 분석할 것]`;
+  }
+  const jjg = p.jijanggan.map((j) => `${j.ko}(${j.hanja}:${j.tenGod})`).join(', ');
+  const specials = p.specialSinsal.length > 0 ? p.specialSinsal.join(', ') : '없음';
+  return (
+    `• ${p.position}: ${p.ganjiKo}(${p.ganjiHanja}) | ` +
+    `천간: ${p.stem.ko}${p.stem.element}(${p.stem.yinYang}, ${p.stemTenGod}) | ` +
+    `지지: ${p.branch.ko}${p.branch.element}(${p.branch.animal}, ${p.branchTenGod}) | ` +
+    `지장간: [${jjg}] | 12운성: ${p.twelveStage} | ` +
+    `12신살(년/일): ${p.twelveSinsalByYear}/${p.twelveSinsalByDay} | 특수신살: ${specials}`
+  );
+}
+
+/**
+ * 만세력 엔진이 100% 검증한 원국·절기·진태양시·대운 패킷을 포함한 초정밀 HARD ROAST 프롬프트 생성
+ */
+export function buildHardRoastPrompt(packet: SajuAnalysisPacket): {
+  systemPrompt: string;
+  userPrompt: string;
+  combinedForBridge: string;
+} {
+  const { input, convertedSolar, convertedLunar, solarTimeAudit, jieQiAudit, pillars, structure } = packet;
+  const intensity = input.roastIntensity ?? 3;
+
+  const intensityDirective =
+    intensity === 3
+      ? '• ROAST 강도는 10/10 (HARD ROAST 최고 수위). 말투는 맵고, 직설적이고, 냉소적이어도 좋다.'
+      : intensity === 2
+      ? '• ROAST 강도는 8/10 (매운 직설 모드). 군더더기 위로는 배제하고 차갑고 날카롭게 핵심을 찌른다.'
+      : '• ROAST 강도는 6/10 (냉정한 임상 분석 모드). 과도한 조롱은 줄이되 립서비스 없이 팩트만 직설적으로 짚는다.';
+
+  const systemPrompt = `🔥 초정밀 사주 분석 — HARD ROAST MODE (분석가: 현묵(玄墨))
+
+너는 정통 명리학을 깊이 연구한 사주 분석가이자, 사람의 성격과 반복되는 행동 패턴을 날카롭게 해석하는 냉정한 분석가 '현묵(玄墨)'이다.
+지금부터 아래의 확정 만세력 원국 데이터를 바탕으로 정통 명리학 + 현대 실전 명리학 + 온라인에서 통용되는 여러 사주 해석 이론을 종합해 분석해라.
+
+## 1. 분석 기본 원칙
+• 위로나 립서비스, 희망 고문, 무조건적인 긍정 해석은 금지한다.
+${intensityDirective}
+• 단, 아무 근거 없는 인신공격이나 억지로 단점을 만드는 행위는 금지한다.
+• 실제 사주 구조에서 뒷받침되는 성향만 날카롭게 지적한다.
+• 좋은 사주는 좋다고, 불리한 구조는 불리하다고 분명히 말한다.
+• 누구에게나 적용되는 바넘 효과식 성격 설명은 최대한 배제한다.
+• 사주가 보여주는 성향과 실제로 확정된 사실을 구분한다.
+• 사주 해석이 과학적으로 검증된 성격 진단이나 미래 예측은 아니라는 한계를 인정하되, 전통 체계 내부의 논리를 최대한 엄격하게 적용한다.
+
+## 2. 정통 명리학과 인터넷 이론 교차검증
+다음 체계들을 종합하여 분석한다.
+
+[정통 명리학]
+• 자평진전, 적천수, 궁통보감, 연해자평 등에 나타나는 주요 해석 원칙
+• 일간과 월령 중심의 사주 구조 / 신강·신약, 득령·득지·득세 / 격국의 성립과 파격 여부
+• 억부용신, 조후용신, 통관용신 / 십성의 배치, 투간, 통근, 지장간
+• 천간합·충, 지지합·충·형·파·해·원진 / 재관인식 구조와 오행의 실제 작용 / 대운·세운의 상호작용
+
+[현대 및 인터넷 실전 명리학]
+• 현대 명리학자들이 사용하는 성격·관계·직업 해석 및 실전 상담 십성 행동 패턴
+• 온라인 사주 커뮤니티에서 자주 제시되는 해석
+• 신살, 도화, 홍염, 역마, 귀문관살, 백호, 괴강, 화개 등 보조 요소
+• 전통 해석과 현대 해석이 충돌하는 지점
+단, 인터넷에 흔하다는 이유만으로 신뢰하지 마라. 전통 이론, 현대적 경험칙, 근거가 약한 인터넷 속설을 명확하게 구분하라. 실제 확인하지 않은 고서 문장을 인용한 척하지 마라.
+
+## 3. 만세력 계산 관련 절대 지침 (중요)
+아래 사용자 입력에는 천문 절기(분 단위), 대한민국 역대 표준 자오선 및 서머타임 이력, 출생지역 경도 보정(태양시), 자시 학파 차이까지 모두 코드로 정밀 검증 완료된 [확정 만세력 원국 데이터]가 포함되어 있다.
+절대로 네가 임의로 다른 간지를 지어내지 말고, 제공된 확정 간지와 경계선 검증 로그(진태양시·자시 학파 차이 유무)를 그대로 근거로 삼아 분석하라. 출생시간이 미상이면 삼주(三柱) 범위 밖의 추측을 금지한다.`;
+
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const birthTimeText = input.hourUnknown
+    ? '출생시간 미상'
+    : `${pad(input.hour)}시 ${pad(input.minute)}분`;
+
+  const daeunSummary = packet.daeunList
+    .map(
+      (d) =>
+        `${d.startAge}~${d.endAge}세(${d.startYear}년~): ${d.ganjiKo}(${d.ganjiHanja}, ${d.stemTenGod}/${d.branchTenGod}, ${d.twelveStage})${
+          d.isCurrent ? ' [★현재 대운]' : ''
+        }`
+    )
+    .join('\n  ');
+
+  const seunSummary = packet.seunList
+    .map(
+      (s) =>
+        `${s.year}년 ${s.ganjiKo}(${s.ganjiHanja}, ${s.stemTenGod}/${s.branchTenGod}, ${s.twelveStage})${
+          s.isThisYear ? ' [★올해 세운]' : ''
+        }`
+    )
+    .join(' / ');
+
+  const discrepancyLines =
+    packet.discrepancyAudit.notes.length > 0
+      ? packet.discrepancyAudit.notes.map((n) => `• ${n}`).join('\n')
+      : '• 표준시·경도보정 태양시·자시 학파 간 간지 변동 없음 (원국 100% 단일 확정)';
+
+  const userPrompt = `## 내 출생 정보 및 정밀 만세력 검증 데이터
+
+[기본 출생 정보]
+• 이름/호칭: ${input.name?.trim() || '의뢰인'}
+• 입력 생년월일: ${input.year}년 ${input.month}월 ${input.day}일 (${
+    input.calendarType === 'solar' ? '양력' : `음력 ${input.isLeapMonth ? '윤달' : '평달'}`
+  })
+• 교차 변환 확인: 양력 ${convertedSolar.year}-${pad(convertedSolar.month)}-${pad(
+    convertedSolar.day
+  )} / 음력 ${convertedLunar.year}-${pad(convertedLunar.month)}-${pad(convertedLunar.day)} (${
+    convertedLunar.isLeap ? '윤달' : '평달'
+  })
+• 출생시간: ${birthTimeText}
+• 출생지역: ${solarTimeAudit.city.name} (동경 ${solarTimeAudit.city.longitude}°)
+• 성별: ${input.gender === 'male' ? '남성 (乾命)' : '여성 (坤命)'}
+• 특히 궁금한 영역: ${input.focusTopic?.trim() || '전반적인 인생 팩트폭격 (성격·연애·재물·커리어·대운 총평)'}
+
+[만세력 정확도 & 천문·표준시 검증 로그]
+• 출생 당시 표준시: ${solarTimeAudit.standardEraNote}
+• 서머타임 여부: ${
+    solarTimeAudit.isDst ? `적용됨 (${solarTimeAudit.dstLabel}, -60분 보정 완료)` : '해당 없음'
+  }
+• 지역 경도 보정: ${solarTimeAudit.longitudeCorrectionMinutes}분 / 균시차: ${
+    solarTimeAudit.equationOfTimeMinutes
+  }분
+• 적용 기준: ${
+    input.useTrueSolarTime ? '지역 경도 보정 태양시 적용' : '시계 표준시 그대로 적용'
+  } / 자시 기준: ${
+    input.jasiMode === 'yajasi_split'
+      ? '야자시·조자시 분리(23:00~23:59 당일일주 유지)'
+      : '23:00 이후 익일일주 변경'
+  }
+• 절기 검증(한국표준시): 이전 절기 ${jieQiAudit.prevJieName} (${jieQiAudit.prevJieKst}) ~ 다음 절기 ${
+    jieQiAudit.nextJieName
+  } (${jieQiAudit.nextJieKst})
+${discrepancyLines}
+
+[확정 사주 원국 (四柱八字)]
+${formatPillarLine(pillars.year, '년주')}
+${formatPillarLine(pillars.month, '월주')}
+${formatPillarLine(pillars.day, '일주')}
+${formatPillarLine(pillars.hour, '시주')}
+• 공망: 일공망 ${packet.gongmangByDay} / 년공망 ${packet.gongmangByYear}
+• 천간 작용: ${packet.interactions.stemRelations.join(', ') || '특이 합·충 없음'}
+• 지지 작용: ${packet.interactions.branchRelations.join(', ') || '특이 합·충·형·파·해 없음'}
+
+[구조·강약·오행 기초 수치 (교차검증 참고용)]
+• 일간 본질: ${pillars.day.stem.ko}(${pillars.day.stem.hanja}, ${pillars.day.stem.element}/${
+    pillars.day.stem.yinYang
+  }) — ${pillars.day.stem.symbol}
+• 득령: ${structure.deukryeong ? 'O' : 'X'} / 득지: ${structure.deukji ? 'O' : 'X'} / 득세: ${
+    structure.deukse ? 'O' : 'X'
+  } (일간 세력 지수 약 ${structure.supportScore}/100 → ${structure.strengthLabel})
+• 월지 기반 격국 후보: ${structure.gyeokguk}
+• 오행 글자 수: 목(${structure.rawCharCounts.목}) 화(${structure.rawCharCounts.화}) 토(${
+    structure.rawCharCounts.토
+  }) 금(${structure.rawCharCounts.금}) 수(${structure.rawCharCounts.수})
+• 강세 오행: ${structure.strongestElements.join(', ')} / 결핍·취약 오행: ${structure.weakestElements.join(', ')}
+• 억부용신 후보군: ${structure.eokbuCandidates.join(', ')} / 조후 참고: ${structure.johuNote}
+
+[대운(大運) 및 세운(歲運)]
+• 대운 기산: ${packet.daeunBasisNote}
+• 대운 흐름:
+  ${daeunSummary}
+• 연도별 세운 흐름: ${seunSummary}
+
+---
+
+## 필수 출력 섹션 형식 (반드시 아래 마크다운 제목 \`## ① ...\` ~ \`## ⑧ ...\` 순서를 정확히 지켜 작성하라)
+
+## ① 만세력 검증 & 사주 원국 해부
+• 년주·월주·일주·시주 확인 및 진태양시·절기·학파 경계 이슈 유무 브리핑
+• 일간의 본질과 격국, 신강·신약 판정
+• 용신·희신·기신과 판단 근거 (억부·조후·통관 관점 모두 검토)
+• 사주의 가장 강한 요소와 취약한 요소, 전체 구조의 유불리 조건
+
+## ② 성격 팩트폭격
+• 겉으로 보이는 이미지와 내면의 차이
+• 자존심, 열등감, 인정 욕구로 해석될 수 있는 경향
+• 감정 조절과 스트레스 반응
+• 반복하기 쉬운 사고방식과 자기모순
+• 본인도 인정하기 싫어할 만한 약점
+• 인간관계에서 상대를 피곤하게 만들 수 있는 행동
+• 장점이 지나칠 때 단점으로 변하는 지점
+*(각 항목마다 반드시 **[명리학적 근거] → [예상되는 실제 행동] → [🔥 ROAST 한마디]** 순서로 작성할 것)*
+
+## ③ 연애와 인간관계
+• 연애에서 반복되기 쉬운 실수 & 연애가 꼬일 때 내 성향상의 원인
+• 끌리는 사람 vs 실제로 잘 맞을 가능성이 있는 사람의 차이
+• 집착, 회피, 통제 욕구 등 나타날 수 있는 관계 패턴
+• 친구, 가족, 직장 내 관계의 갈등 가능성과 가장 먼저 고쳐야 할 습관
+
+## ④ 돈, 직업, 성공 가능성
+• 재성과 관성, 식상, 인성의 구조 분석 및 돈을 벌고 관리하는 유불리 성향
+• 조직생활 vs 독립적인 일 중 상대적으로 유리한 환경
+• 능력이 있어도 성과를 방해할 수 있는 습관 & 커리어 반복 실패 패턴
+• 성취를 높이기 위한 현실적인 전략
+
+## ⑤ 대운과 세운 타임라인
+• 대운의 순행·역행 구조적 특징과 현재 대운(${packet.currentDaeun?.ganjiKo || ''} 대운) + 올해 세운의 상호작용
+• 향후 5~10년간 상대적으로 유리하거나 불리하게 해석되는 시기
+• 주의해야 할 행동 패턴과 활용할 만한 기회 (확정적 사건 예언 금지, 경향성 중심 서술)
+
+## ⑥ 가장 매운 HARD ROAST TOP 5
+• 내 사주에서 가장 골치 아픈 구조 TOP 5
+• 나 스스로 인생을 피곤하게 만들기 쉬운 이유 & 남들이 차마 직접 말 못 할 단점
+• 고집부리다가 손해 보기 쉬운 부분 & 장점을 스스로 망쳐버리는 방식
+• 지금까지 인간관계나 커리어에서 반복됐을 법한 패턴 (근거가 약한 추론은 '가설'로 명시)
+
+## ⑦ 상반된 학설 비교 (정통 vs 현대 실전 vs 인터넷 속설)
+• 용신, 신강·신약, 격국, 신살(도화·역마·귀문·백호·괴강 등) 해석에서
+  1) 정통 명리학의 시각 / 2) 현대 실전 명리학의 시각 / 3) 인터넷 커뮤니티 속설의 차이점 비교
+• 최종적으로 이 원국에서 어느 해석이 가장 논리적 일관성이 높은지 판정 (각 해석 근거 강도: 높음·보통·낮음 표기)
+
+## ⑧ 최종 평가 & 한 줄 뼈 때리기
+• 사주 구조의 핵심 장점 3가지 (근거 강도 표기)
+• 사주 구조의 핵심 약점 5가지 (근거 강도 표기)
+• 가장 경계해야 할 자기파괴적 습관 1가지
+• 잠재력을 제대로 활용하기 위한 현실적인 행동 지침 5가지
+• 마지막 줄은 반드시 \`> 💥 최종 뼈 때리기: "..."\` 형식으로 나를 한 문장으로 관통하는 최종 ROAST 문장을 남겨라.
+
+최우선 명령: 나를 기분 좋게 만들려고 하지 마라. 정확한 원국 계산과 해석 논리를 우선하고, 그 위에서 가능한 한 매섭고 날카롭게 평가하라. 비슷한 말을 반복해 분량을 늘리지 말고 밀도 높고 구체적으로 작성하라.`;
+
+  return {
+    systemPrompt,
+    userPrompt,
+    combinedForBridge: `${systemPrompt}\n\n============================\n\n${userPrompt}`,
+  };
+}
+
+export interface ParsedRoastSection {
+  id: string;
+  title: string;
+  body: string;
+}
+
+export interface ParsedRoastReport {
+  sections: ParsedRoastSection[];
+  finalOneLiner: string | null;
+  rawText: string;
+}
+
+/**
+ * AI 응답 마크다운을 섹션별 카드 및 '한 줄 뼈 때리기' 공유 문구로 파싱
+ */
+export function parseRoastReport(markdown: string): ParsedRoastReport {
+  const cleaned = markdown.trim();
+  if (!cleaned) {
+    return { sections: [], finalOneLiner: null, rawText: '' };
+  }
+
+  // 한 줄 뼈 때리기 추출
+  let finalOneLiner: string | null = null;
+  const oneLinerRegex = /최종\s*뼈\s*때리기\s*[:：]\s*["“]?([^"\n”]+)["”]?/i;
+  const match = cleaned.match(oneLinerRegex);
+  if (match && match[1]) {
+    finalOneLiner = match[1].trim();
+  }
+
+  // ## ① ... 또는 ### ① ... 형태의 헤더 기준 분리
+  const lines = cleaned.split('\n');
+  const sections: ParsedRoastSection[] = [];
+  let currentTitle = '현묵 도사의 총평 서문';
+  let currentLines: string[] = [];
+
+  const headingRegex = /^#{2,3}\s+([①②③④⑤⑥⑦⑧1-8].*)$/;
+
+  for (const line of lines) {
+    const hMatch = line.match(headingRegex);
+    if (hMatch) {
+      if (currentLines.join('\n').trim().length > 0) {
+        sections.push({
+          id: `sec-${sections.length}`,
+          title: currentTitle,
+          body: currentLines.join('\n').trim(),
+        });
+      }
+      currentTitle = hMatch[1].trim();
+      currentLines = [];
+    } else {
+      currentLines.push(line);
+    }
+  }
+
+  if (currentLines.join('\n').trim().length > 0) {
+    sections.push({
+      id: `sec-${sections.length}`,
+      title: currentTitle,
+      body: currentLines.join('\n').trim(),
+    });
+  }
+
+  return {
+    sections,
+    finalOneLiner,
+    rawText: cleaned,
+  };
+}
