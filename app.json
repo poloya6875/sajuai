@@ -18,6 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
+      "versionCode": 1,
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",
@@ -31,7 +32,8 @@
     },
     "plugins": [
       "expo-web-browser",
-      "./plugins/withShortCmakePath"
+      "./plugins/withShortCmakePath",
+      "./plugins/withReleaseSigning"
     ]
   }
 }
