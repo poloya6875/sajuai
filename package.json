@@ -29,7 +29,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "predeploy": "node -e \"process.env.GH_PAGES='1'; process.env.EXPO_PUBLIC_GEMINI_API_KEY=''; require('child_process').execSync('npx expo export -p web', {stdio:'inherit'})\"",
+    "predeploy": "node -e \"process.env.GH_PAGES='1'; process.env.EXPO_PUBLIC_GEMINI_API_KEY=''; require('child_process').execSync('npx expo export -p web', {stdio:'inherit'}); require('fs').copyFileSync('public/privacy.html', 'dist/privacy.html');\"",
     "deploy": "gh-pages --nojekyll -d dist",
     "lint": "expo lint"
   },
