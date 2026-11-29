@@ -9,7 +9,6 @@ import {
   Platform,
   ActivityIndicator,
   Animated,
-  useAnimatedValue,
 } from 'react-native';
 import {
   useAudioRecorder,
@@ -35,26 +34,29 @@ interface Props {
   onSendPrompt: (text: string, fromVoice?: boolean) => void;
 }
 
-export const VoicePromptBar: React.FC<Props> = ({
-  quickChips,
-  placeholder = '말하거나 입력하세요 (예: 95년 5월 15일 양력 오후 2시 반 서울 남자)',
-  disabled = false,
-  directGeminiKey,
-  onSendPrompt,
-}) => {
-  const [draftText, setDraftText] = useState('');
-  const [isWebListening, setIsWebListening] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
-  const [voiceHint, setVoiceHint] = useState<string | null>(null);
-  const webSpeechRef = useRef<WebSpeechSession | null>(null);
-  const pulseAnim = useAnimatedValue(1);
+interface NativeMicProps {
+  disabled: boolean;
+  directGeminiKey: string | null;
+  onRecordingChange: (active: boolean) => void;
+  onHint: (msg: string | null) => void;
+  onTranscript: (text: string) => void;
+}
 
+const NativeMicButton: React.FC<NativeMicProps> = ({
+  disabled,
+  directGeminiKey,
+  onRecordingChange,
+  onHint,
+  onTranscript,
+}) => {
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [pulseAnim] = useState(() => new Animated.Value(1));
   const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recorderState = useAudioRecorderState(nativeRecorder);
-  const isRecordingActive = isWebListening || recorderState.isRecording;
 
   useEffect(() => {
-    if (!isRecordingActive) {
+    onRecordingChange(recorderState.isRecording);
+    if (!recorderState.isRecording) {
       pulseAnim.setValue(1);
       return;
     }
@@ -66,13 +68,113 @@ export const VoicePromptBar: React.FC<Props> = ({
     );
     loop.start();
     return () => loop.stop();
-  }, [isRecordingActive, pulseAnim]);
+  }, [onRecordingChange, pulseAnim, recorderState.isRecording]);
 
-  const showTempHint = (msg: string) => {
+  const handlePress = async () => {
+    if (disabled || isTranscribing) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    await stopHyunmukSpeech();
+
+    try {
+      if (recorderState.isRecording) {
+        await nativeRecorder.stop();
+        const uri = nativeRecorder.uri;
+        if (!uri) {
+          onHint('녹음 파일을 찾을 수 없습니다. 다시 시도해 주세요.');
+          return;
+        }
+        setIsTranscribing(true);
+        onHint('✨ 음성을 분석하여 현묵에게 전달 중...');
+        try {
+          const text = await transcribeNativeAudioUri(uri, directGeminiKey);
+          onHint(null);
+          if (text) onTranscript(text);
+        } catch (err) {
+          onHint(err instanceof Error ? err.message : '음성 변환에 실패했습니다.');
+        } finally {
+          setIsTranscribing(false);
+        }
+      } else {
+        const perm = await requestRecordingPermissionsAsync();
+        if (!perm.granted) {
+          onHint('마이크 권한을 허용해야 음성으로 말할 수 있습니다.');
+          return;
+        }
+        await setAudioModeAsync({
+          allowsRecording: true,
+          playsInSilentMode: true,
+        });
+        await nativeRecorder.prepareToRecordAsync();
+        nativeRecorder.record();
+        onHint('🔴 말씀하신 뒤 마이크(⏹️) 버튼을 한 번 더 누르면 바로 전송됩니다!');
+      }
+    } catch {
+      onHint('마이크 시작 중 오류가 발생했습니다.');
+    }
+  };
+
+  return (
+    <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
+      <TouchableOpacity
+        style={[
+          styles.micBtn,
+          recorderState.isRecording && styles.micBtnRecording,
+          isTranscribing && styles.micBtnBusy,
+        ]}
+        onPress={handlePress}
+        disabled={disabled || isTranscribing}
+        activeOpacity={0.85}
+      >
+        {isTranscribing ? (
+          <ActivityIndicator size="small" color="#F3CF7A" />
+        ) : (
+          <Text style={styles.micIconText}>
+            {recorderState.isRecording ? '⏹️' : '🎙️'}
+          </Text>
+        )}
+      </TouchableOpacity>
+    </Animated.View>
+  );
+};
+
+export const VoicePromptBar: React.FC<Props> = ({
+  quickChips,
+  placeholder = '말하거나 입력하세요 (예: 95년 5월 15일 양력 오후 2시 반 서울 남자)',
+  disabled = false,
+  directGeminiKey,
+  onSendPrompt,
+}) => {
+  const [draftText, setDraftText] = useState('');
+  const [isWebListening, setIsWebListening] = useState(false);
+  const [isNativeRecording, setIsNativeRecording] = useState(false);
+  const [voiceHint, setVoiceHint] = useState<string | null>(null);
+  const webSpeechRef = useRef<WebSpeechSession | null>(null);
+  const [webPulseAnim] = useState(() => new Animated.Value(1));
+
+  const isRecordingActive = isWebListening || isNativeRecording;
+
+  useEffect(() => {
+    if (!isWebListening) {
+      webPulseAnim.setValue(1);
+      return;
+    }
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(webPulseAnim, { toValue: 1.16, duration: 480, useNativeDriver: true }),
+        Animated.timing(webPulseAnim, { toValue: 1.0, duration: 480, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [isWebListening, webPulseAnim]);
+
+  const showTempHint = (msg: string | null) => {
     setVoiceHint(msg);
-    setTimeout(() => {
-      setVoiceHint((prev) => (prev === msg ? null : prev));
-    }, 3600);
+    if (msg) {
+      setTimeout(() => {
+        setVoiceHint((prev) => (prev === msg ? null : prev));
+      }, 3800);
+    }
   };
 
   const triggerHaptic = () => {
@@ -89,101 +191,56 @@ export const VoicePromptBar: React.FC<Props> = ({
     onSendPrompt(trimmed, false);
   };
 
-  const handleToggleMic = async () => {
-    if (disabled || isTranscribing) return;
-    triggerHaptic();
+  const handleToggleWebMic = async () => {
+    if (disabled) return;
     await stopHyunmukSpeech();
 
-    // 1. 웹 브라우저: Web Speech API 실시간 음성인식
-    if (Platform.OS === 'web') {
-      if (isWebListening) {
-        webSpeechRef.current?.stop();
-        setIsWebListening(false);
-        return;
-      }
-
-      if (!isWebSpeechRecognitionSupported()) {
-        showTempHint('이 브라우저는 웹 음성인식을 지원하지 않습니다. Chrome 또는 모바일 앱을 이용해 주세요.');
-        return;
-      }
-
-      setVoiceHint('🎙️ 현묵 도사가 듣고 있습니다... 말씀해 보세요!');
-      setIsWebListening(true);
-      const session = startWebSpeechRecognition({
-        onInterim: (interim) => {
-          setDraftText(interim);
-        },
-        onFinal: (finalTranscript) => {
-          setIsWebListening(false);
-          setVoiceHint(null);
-          if (finalTranscript) {
-            setDraftText('');
-            onSendPrompt(finalTranscript, true);
-          }
-        },
-        onError: (msg) => {
-          setIsWebListening(false);
-          showTempHint(msg);
-        },
-        onEnd: () => {
-          setIsWebListening(false);
-        },
-      });
-      webSpeechRef.current = session;
+    if (isWebListening) {
+      webSpeechRef.current?.stop();
+      setIsWebListening(false);
       return;
     }
 
-    // 2. 안드로이드 / iOS 네이티브: expo-audio 녹음 -> Gemini 멀티모달 한국어 음성 변환
-    try {
-      if (recorderState.isRecording) {
-        await nativeRecorder.stop();
-        const uri = nativeRecorder.uri;
-        if (!uri) {
-          showTempHint('녹음 파일을 찾을 수 없습니다. 다시 시도해 주세요.');
-          return;
-        }
-        setIsTranscribing(true);
-        setVoiceHint('✨ 음성을 분석하여 현묵에게 전달 중...');
-        try {
-          const text = await transcribeNativeAudioUri(uri, directGeminiKey);
-          setVoiceHint(null);
-          if (text) {
-            onSendPrompt(text, true);
-          }
-        } catch (err) {
-          showTempHint(err instanceof Error ? err.message : '음성 변환에 실패했습니다.');
-        } finally {
-          setIsTranscribing(false);
-        }
-      } else {
-        const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          showTempHint('마이크 권한을 허용해야 음성으로 말할 수 있습니다.');
-          return;
-        }
-        await setAudioModeAsync({
-          allowsRecording: true,
-          playsInSilentMode: true,
-        });
-        await nativeRecorder.prepareToRecordAsync();
-        nativeRecorder.record();
-        setVoiceHint('🔴 말씀하신 뒤 마이크(⏹️) 버튼을 한 번 더 누르면 바로 전송됩니다!');
-      }
-    } catch {
-      showTempHint('마이크 시작 중 오류가 발생했습니다.');
+    if (!isWebSpeechRecognitionSupported()) {
+      showTempHint(
+        '현재 브라우저에서는 실시간 음성인식이 제한됩니다. Chrome/삼성 인터넷 또는 안드로이드 앱을 이용해 주세요.'
+      );
+      return;
     }
+
+    setVoiceHint('🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!');
+    setIsWebListening(true);
+    const session = startWebSpeechRecognition({
+      onInterim: (interim) => {
+        setDraftText(interim);
+      },
+      onFinal: (finalTranscript) => {
+        setIsWebListening(false);
+        setVoiceHint(null);
+        if (finalTranscript) {
+          setDraftText('');
+          onSendPrompt(finalTranscript, true);
+        }
+      },
+      onError: (msg) => {
+        setIsWebListening(false);
+        showTempHint(msg);
+      },
+      onEnd: () => {
+        setIsWebListening(false);
+      },
+    });
+    webSpeechRef.current = session;
   };
 
   return (
     <View style={styles.wrapper}>
-      {/* 음성 상태 안내 배너 */}
       {voiceHint && (
         <View style={styles.voiceHintBanner}>
           <Text style={styles.voiceHintText}>{voiceHint}</Text>
         </View>
       )}
 
-      {/* 애니메이션 선택지 칩 (원터치 빠른 대답) */}
       {quickChips.length > 0 && !isRecordingActive && (
         <ScrollView
           horizontal
@@ -208,28 +265,27 @@ export const VoicePromptBar: React.FC<Props> = ({
         </ScrollView>
       )}
 
-      {/* 하단 프롬프트 입력 + 음성 마이크 버튼 바 */}
       <View style={styles.promptBar}>
-        <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-          <TouchableOpacity
-            style={[
-              styles.micBtn,
-              isRecordingActive && styles.micBtnRecording,
-              isTranscribing && styles.micBtnBusy,
-            ]}
-            onPress={handleToggleMic}
-            disabled={disabled || isTranscribing}
-            activeOpacity={0.85}
-          >
-            {isTranscribing ? (
-              <ActivityIndicator size="small" color="#F3CF7A" />
-            ) : (
-              <Text style={styles.micIconText}>
-                {isRecordingActive ? '⏹️' : '🎙️'}
-              </Text>
-            )}
-          </TouchableOpacity>
-        </Animated.View>
+        {Platform.OS === 'web' ? (
+          <Animated.View style={{ transform: [{ scale: webPulseAnim }] }}>
+            <TouchableOpacity
+              style={[styles.micBtn, isWebListening && styles.micBtnRecording]}
+              onPress={handleToggleWebMic}
+              disabled={disabled}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.micIconText}>{isWebListening ? '⏹️' : '🎙️'}</Text>
+            </TouchableOpacity>
+          </Animated.View>
+        ) : (
+          <NativeMicButton
+            disabled={disabled}
+            directGeminiKey={directGeminiKey}
+            onRecordingChange={setIsNativeRecording}
+            onHint={showTempHint}
+            onTranscript={(text) => onSendPrompt(text, true)}
+          />
+        )}
 
         <TextInput
           style={styles.promptInput}
@@ -237,7 +293,7 @@ export const VoicePromptBar: React.FC<Props> = ({
           placeholderTextColor="#64748B"
           value={draftText}
           onChangeText={setDraftText}
-          editable={!disabled && !isTranscribing}
+          editable={!disabled}
           onSubmitEditing={handleSubmitText}
           returnKeyType="send"
           multiline={false}

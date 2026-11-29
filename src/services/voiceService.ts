@@ -1,6 +1,5 @@
 import { Platform } from 'react-native';
 import * as Speech from 'expo-speech';
-import { File as ExpoFile } from 'expo-file-system';
 
 /**
  * TTS가 자연스러운 성우 연기처럼 읽도록 마크다운 기호·이모지·괄호 속 한자 제거
@@ -147,6 +146,7 @@ export async function transcribeNativeAudioUri(
     throw new Error('음성 인식을 위한 AI 키가 설정되지 않았습니다.');
   }
 
+  const { File: ExpoFile } = await import('expo-file-system');
   const audioFile = new ExpoFile(fileUri);
   const base64Audio = await audioFile.base64();
 

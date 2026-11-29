@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -8,7 +8,6 @@ import {
   TouchableOpacity,
   Animated,
   Easing,
-  useAnimatedValue,
 } from 'react-native';
 
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
@@ -60,13 +59,13 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   onResetSession,
   compactMode = false,
 }) => {
-  const floatAnim = useAnimatedValue(0);
-  const ringRotate = useAnimatedValue(0);
-  const emberAnim = useAnimatedValue(0);
-  const shakeAnim = useAnimatedValue(0);
-  const wave1 = useAnimatedValue(0.3);
-  const wave2 = useAnimatedValue(0.8);
-  const wave3 = useAnimatedValue(0.5);
+  const [floatAnim] = useState(() => new Animated.Value(0));
+  const [ringRotate] = useState(() => new Animated.Value(0));
+  const [emberAnim] = useState(() => new Animated.Value(0));
+  const [shakeAnim] = useState(() => new Animated.Value(0));
+  const [wave1] = useState(() => new Animated.Value(0.3));
+  const [wave2] = useState(() => new Animated.Value(0.8));
+  const [wave3] = useState(() => new Animated.Value(0.5));
 
   // 캐릭터 숨쉬기(부유) + 황금 혼천의 링 회전 + 불꽃 파티클 루프
   useEffect(() => {
