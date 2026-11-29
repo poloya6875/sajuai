@@ -636,11 +636,14 @@ const styles = StyleSheet.create({
   },
   mainShell: {
     flex: 1,
+    width: '100%',
+    overflow: 'hidden',
     alignItems: 'center',
   },
   stagePadding: {
     width: '100%',
     maxWidth: 560,
+    minWidth: 0,
     paddingHorizontal: 10,
     paddingTop: 6,
     paddingBottom: 6,
@@ -650,6 +653,7 @@ const styles = StyleSheet.create({
     width: '100%',
   },
   chatScrollContent: {
+    width: '100%',
     paddingHorizontal: 12,
     paddingVertical: 10,
     alignItems: 'center',
@@ -657,6 +661,7 @@ const styles = StyleSheet.create({
   centerCol: {
     width: '100%',
     maxWidth: 560,
+    minWidth: 0,
     gap: 12,
   },
   masterBlock: {

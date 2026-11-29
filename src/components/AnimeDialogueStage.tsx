@@ -8,7 +8,10 @@ import {
   TouchableOpacity,
   Animated,
   Easing,
+  Platform,
 } from 'react-native';
+
+const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
 const IMG_IDLE = require('../../assets/characters/master_hero.jpg');
@@ -75,13 +78,13 @@ export const AnimeDialogueStage: React.FC<Props> = ({
           toValue: -7,
           duration: 2100,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(floatAnim, {
           toValue: 0,
           duration: 2100,
           easing: Easing.inOut(Easing.sin),
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ])
     );
@@ -101,12 +104,12 @@ export const AnimeDialogueStage: React.FC<Props> = ({
           toValue: 1,
           duration: 3200,
           easing: Easing.out(Easing.quad),
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
         Animated.timing(emberAnim, {
           toValue: 0,
           duration: 0,
-          useNativeDriver: true,
+          useNativeDriver: USE_NATIVE_DRIVER,
         }),
       ])
     );
@@ -178,13 +181,13 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   });
 
   const moodMeta = MOOD_LABELS[mood];
-  const stageHeight = compactMode ? 215 : 275;
+  const stageMinHeight = compactMode ? 228 : 292;
 
   return (
     <Animated.View
       style={[
         styles.stageContainer,
-        { height: stageHeight, transform: [{ translateX: shakeAnim }] },
+        { minHeight: stageMinHeight, transform: [{ translateX: shakeAnim }] },
         mood === 'roast' && styles.stageRoastBorder,
       ]}
     >
@@ -423,12 +426,13 @@ const styles = StyleSheet.create({
     zIndex: 3,
   },
   characterImg: {
-    width: 184,
-    height: 184,
-    borderRadius: 92,
+    width: 168,
+    height: 168,
+    borderRadius: 84,
     borderWidth: 2.5,
     borderColor: '#D4AF37',
     backgroundColor: '#0A0B12',
+    marginVertical: 6,
   },
   characterImgRoast: {
     borderColor: '#FF3358',
@@ -437,13 +441,13 @@ const styles = StyleSheet.create({
     borderColor: '#38BDF8',
   },
   vnCaptionPlate: {
-    backgroundColor: 'rgba(10, 11, 19, 0.92)',
+    backgroundColor: 'rgba(10, 11, 19, 0.94)',
     borderTopWidth: 1.5,
     borderTopColor: 'rgba(212, 175, 55, 0.5)',
     paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 11,
     zIndex: 5,
-    gap: 4,
+    gap: 5,
   },
   vnNameRow: {
     flexDirection: 'row',

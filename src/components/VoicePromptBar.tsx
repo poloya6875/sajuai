@@ -317,6 +317,9 @@ export const VoicePromptBar: React.FC<Props> = ({
 
 const styles = StyleSheet.create({
   wrapper: {
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
     backgroundColor: '#0A0C14',
     borderTopWidth: 1,
     borderTopColor: '#23273D',
@@ -384,6 +387,7 @@ const styles = StyleSheet.create({
   },
   promptInput: {
     flex: 1,
+    minWidth: 0,
     height: 46,
     backgroundColor: '#131624',
     borderRadius: 23,
