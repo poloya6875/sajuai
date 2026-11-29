@@ -2,6 +2,11 @@
 
 정통 명리학(자평진전·적천수·궁통보감)과 현대 실전 명리, 인터넷 사주 속설 교차검증을 결합한 **초정밀 사주 팩트폭격 안드로이드 앱**입니다.
 
+## 📲 바로 다운로드 & 실행
+- **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v1.0.0)](https://github.com/poloya6875/sajuai/releases/download/v1.0.0/hyunmuk-saju-roast.apk)
+- **🏷️ GitHub 릴리즈 페이지:** https://github.com/poloya6875/sajuai/releases/tag/v1.0.0
+- **🌐 모바일·PC 웹 버전:** https://poloya6875.github.io/sajuai/
+
 ## 핵심 특징
 
 1. **오차 0분 한국형 정밀 만세력 엔진 (`src/engine/`)**
