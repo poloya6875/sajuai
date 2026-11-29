@@ -1,0 +1,413 @@
+import { BirthInput, CalendarType, Gender } from './sajuEngine';
+
+export interface DraftBirthState {
+  name?: string;
+  year?: number;
+  month?: number;
+  day?: number;
+  calendarType?: CalendarType;
+  isLeapMonth?: boolean;
+  hour?: number;
+  minute?: number;
+  hourUnknown?: boolean;
+  cityId?: string;
+  cityLabel?: string;
+  gender?: Gender;
+  focusTopic?: string;
+  roastIntensity?: 1 | 2 | 3;
+}
+
+export interface NextQuestionStep {
+  missingKey: 'birthDate' | 'calendarType' | 'birthTime' | 'genderAndCity' | 'gender' | 'city' | 'ready';
+  hyunmukLine: string;
+  mood: 'idle' | 'sigh' | 'analyzing' | 'roast';
+  quickChips: string[];
+}
+
+const CITY_KEYWORDS: { keywords: string[]; id: string; label: string }[] = [
+  { keywords: ['서울', '강남', '강북', '송파', '마포', '영등포', '종로', '서초', '관악', '노원'], id: 'seoul', label: '서울' },
+  { keywords: ['부산', '해운대', '서면', '동래', '남포'], id: 'busan', label: '부산' },
+  { keywords: ['대구', '수성', '동성로', '달서'], id: 'daegu', label: '대구' },
+  { keywords: ['인천', '부평', '송도', '계양', '청라'], id: 'incheon', label: '인천' },
+  { keywords: ['광주'], id: 'gwangju', label: '광주' },
+  { keywords: ['대전', '유성', '둔산'], id: 'daejeon', label: '대전' },
+  { keywords: ['울산'], id: 'ulsan', label: '울산' },
+  { keywords: ['세종'], id: 'sejong', label: '세종' },
+  { keywords: ['수원', '성남', '분당', '판교', '고양', '일산', '용인', '부천', '안양', '안산', '화성', '동탄', '평택', '남양주', '의정부', '파주', '김포', '광명', '하남', '경기'], id: 'suwon', label: '경기' },
+  { keywords: ['춘천', '원주', '영서', '강원'], id: 'chuncheon', label: '강원(춘천·원주)' },
+  { keywords: ['강릉', '속초', '동해', '삼척', '양양'], id: 'gangneung', label: '강원(강릉·속초)' },
+  { keywords: ['청주', '충주', '제천', '충북', '충청북도'], id: 'cheongju', label: '충북(청주)' },
+  { keywords: ['천안', '아산', '서산', '당진', '논산', '홍성', '공주', '충남', '충청남도'], id: 'cheonan', label: '충남(천안)' },
+  { keywords: ['전주', '익산', '군산', '정읍', '남원', '전북', '전라북도'], id: 'jeonju', label: '전북(전주)' },
+  { keywords: ['목포', '무안', '나주', '해남', '전남', '전라남도'], id: 'mokpo', label: '전남(목포)' },
+  { keywords: ['여수', '순천', '광양'], id: 'yeosu', label: '전남(여수·순천)' },
+  { keywords: ['포항', '경주', '울진', '영덕'], id: 'pohang', label: '경북(포항·경주)' },
+  { keywords: ['안동', '구미', '김천', '영주', '경산', '상주', '경북', '경상북도'], id: 'andong', label: '경북(안동·구미)' },
+  { keywords: ['창원', '마산', '진해', '김해', '진주', '양산', '거제', '통영', '경남', '경상남도'], id: 'changwon', label: '경남(창원·김해)' },
+  { keywords: ['제주', '서귀포'], id: 'jeju', label: '제주' },
+];
+
+const TRADITIONAL_SI_MAP: { pattern: RegExp; hour: number; minute: number }[] = [
+  { pattern: /야자시/, hour: 23, minute: 30 },
+  { pattern: /조자시/, hour: 0, minute: 30 },
+  { pattern: /(?:^|[^가-힣])자시/, hour: 0, minute: 0 },
+  { pattern: /축시/, hour: 2, minute: 0 },
+  { pattern: /인시/, hour: 4, minute: 0 },
+  { pattern: /묘시/, hour: 6, minute: 0 },
+  { pattern: /진시/, hour: 8, minute: 0 },
+  { pattern: /사시/, hour: 10, minute: 0 },
+  { pattern: /오시/, hour: 12, minute: 0 },
+  { pattern: /미시/, hour: 14, minute: 0 },
+  { pattern: /신시/, hour: 16, minute: 0 },
+  { pattern: /유시/, hour: 18, minute: 0 },
+  { pattern: /술시/, hour: 20, minute: 0 },
+  { pattern: /해시/, hour: 22, minute: 0 },
+];
+
+/**
+ * 음성인식(STT)에서 자주 나오는 한글 수사("아홉시", "열두시", "구십사년", "오월", "십오일")를 아라비아 숫자로 전처리
+ */
+function normalizeSpokenKoreanNumbers(raw: string): string {
+  let s = raw;
+
+  // 고유어 시각 ("한 시" ~ "열두 시")
+  const nativeHours: [RegExp, string][] = [
+    [/열두\s*시/g, '12시'],
+    [/열한\s*시/g, '11시'],
+    [/열\s*시/g, '10시'],
+    [/아홉\s*시/g, '9시'],
+    [/여덟\s*시/g, '8시'],
+    [/일곱\s*시/g, '7시'],
+    [/여섯\s*시/g, '6시'],
+    [/다섯\s*시/g, '5시'],
+    [/네\s*시/g, '4시'],
+    [/세\s*시/g, '3시'],
+    [/두\s*시/g, '2시'],
+    [/한\s*시/g, '1시'],
+  ];
+  for (const [re, rep] of nativeHours) {
+    s = s.replace(re, rep);
+  }
+
+  // 한자어 숫자 변환 보조 (예: 구십오년 -> 95년, 이천이년 -> 2002년, 시월/십월 -> 10월, 유월 -> 6월)
+  s = s.replace(/시월/g, '10월').replace(/유월/g, '6월');
+
+  const sinoDigits: Record<string, number> = {
+    영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9,
+  };
+
+  // 한자어 2자리~4자리 + (년|월|일|분) 변환
+  s = s.replace(/([영공일이삼사오육칠팔구천백십]{1,6})\s*(년|월|일|분)/g, (full, numKor: string, unit: string) => {
+    // "일일", "이일" 등 오탐 방지 체크
+    let total = 0;
+    let current = 0;
+    for (const ch of numKor) {
+      if (ch === '천') {
+        total += (current || 1) * 1000;
+        current = 0;
+      } else if (ch === '백') {
+        total += (current || 1) * 100;
+        current = 0;
+      } else if (ch === '십') {
+        total += (current || 1) * 10;
+        current = 0;
+      } else if (sinoDigits[ch] !== undefined) {
+        // 연속 기수 ("일구구오년", "구오년") 처리
+        current = current * 10 + sinoDigits[ch];
+      }
+    }
+    const val = total + current;
+    if (val > 0) return `${val}${unit}`;
+    return full;
+  });
+
+  return s;
+}
+
+function expandTwoDigitYear(y: number): number {
+  if (y >= 100) return y;
+  return y <= 26 ? 2000 + y : 1900 + y;
+}
+
+/**
+ * 사용자의 자유 발화(채팅 또는 음성 텍스트)에서 출생 조건을 점진적으로 추출·병합
+ */
+export function mergeNaturalInputIntoDraft(
+  prev: DraftBirthState,
+  rawUtterance: string
+): DraftBirthState {
+  const next: DraftBirthState = { ...prev };
+  const text = normalizeSpokenKoreanNumbers(rawUtterance.trim());
+
+  // 1. 역법 (양력 / 음력 / 윤달)
+  if (/윤달|윤\s*\d{1,2}\s*월/.test(text)) {
+    next.calendarType = 'lunar';
+    next.isLeapMonth = true;
+  } else if (/음력/.test(text)) {
+    next.calendarType = 'lunar';
+    if (next.isLeapMonth === undefined) next.isLeapMonth = false;
+  } else if (/양력/.test(text)) {
+    next.calendarType = 'solar';
+    next.isLeapMonth = false;
+  } else if (/평달/.test(text)) {
+    next.isLeapMonth = false;
+  }
+
+  // 2. 생년월일 추출
+  // 패턴 A: 1995년 5월 15일 / 95년 윤5월 15일
+  const korDateMatch = text.match(/(\d{2,4})\s*년\s*윤?\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일?/);
+  // 패턴 B: 1995.05.15 / 1995-05-15 / 95/05/15
+  const dotDateMatch = text.match(/(?:^|\D)(\d{2,4})[.\-/](\d{1,2})[.\-/](\d{1,2})(?:\D|$)/);
+  // 패턴 C: 8자리 19950515 또는 6자리 950515
+  const eightDigitMatch = text.match(/(?:^|\D)((?:19|20)\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\D|$)/);
+  const sixDigitMatch = !eightDigitMatch
+    ? text.match(/(?:^|\s)(\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])(?:\s|[생일]|$)/)
+    : null;
+
+  if (korDateMatch) {
+    next.year = expandTwoDigitYear(parseInt(korDateMatch[1], 10));
+    next.month = parseInt(korDateMatch[2], 10);
+    next.day = parseInt(korDateMatch[3], 10);
+  } else if (dotDateMatch) {
+    next.year = expandTwoDigitYear(parseInt(dotDateMatch[1], 10));
+    next.month = parseInt(dotDateMatch[2], 10);
+    next.day = parseInt(dotDateMatch[3], 10);
+  } else if (eightDigitMatch) {
+    next.year = parseInt(eightDigitMatch[1], 10);
+    next.month = parseInt(eightDigitMatch[2], 10);
+    next.day = parseInt(eightDigitMatch[3], 10);
+  } else if (sixDigitMatch) {
+    next.year = expandTwoDigitYear(parseInt(sixDigitMatch[1], 10));
+    next.month = parseInt(sixDigitMatch[2], 10);
+    next.day = parseInt(sixDigitMatch[3], 10);
+  } else {
+    // 연도만 먼저 말한 경우 + 월일 따로 말한 경우
+    const yearOnly = text.match(/(\d{2,4})\s*년(?:\s*생)?/);
+    if (yearOnly) {
+      const y = expandTwoDigitYear(parseInt(yearOnly[1], 10));
+      if (y >= 1901 && y <= 2099) next.year = y;
+    }
+    const mdOnly = text.match(/윤?\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    if (mdOnly) {
+      next.month = parseInt(mdOnly[1], 10);
+      next.day = parseInt(mdOnly[2], 10);
+    }
+  }
+
+  // 3. 출생시간 추출
+  if (/시간\s*모름|시간은?\s*몰라|태어난\s*시간\s*모름|시주\s*모름|몇\s*시인지\s*몰|모르겠/.test(text) && (!next.hour && next.year !== undefined)) {
+    next.hourUnknown = true;
+  } else {
+    let matchedSi = false;
+    for (const si of TRADITIONAL_SI_MAP) {
+      if (si.pattern.test(text)) {
+        next.hour = si.hour;
+        next.minute = si.minute;
+        next.hourUnknown = false;
+        matchedSi = true;
+        break;
+      }
+    }
+
+    if (!matchedSi) {
+      if (/자정|밤\s*12\s*시/.test(text)) {
+        next.hour = 0;
+        next.minute = /반/.test(text) ? 30 : 0;
+        next.hourUnknown = false;
+      } else if (/정오|낮\s*12\s*시/.test(text)) {
+        next.hour = 12;
+        next.minute = /반/.test(text) ? 30 : 0;
+        next.hourUnknown = false;
+      } else {
+        const timeMatch = text.match(
+          /(새벽|아침|오전|낮|오후|저녁|밤)?\s*(\d{1,2})\s*시(?:\s*(?:(\d{1,2})\s*분|(반)))?/
+        );
+        const colonTimeMatch = !timeMatch ? text.match(/(?:^|\s)([01]?\d|2[0-3]):([0-5]\d)(?:\s|$)/) : null;
+
+        if (timeMatch) {
+          const period = timeMatch[1] || '';
+          let h = parseInt(timeMatch[2], 10);
+          const min = timeMatch[4] ? 30 : timeMatch[3] ? parseInt(timeMatch[3], 10) : 0;
+
+          if (/오후|저녁|밤|낮/.test(period) && h >= 1 && h <= 11) {
+            // 낮 1시~5시는 오후(+12), 낮 12시는 12시
+            h += 12;
+          } else if (/새벽|오전/.test(period) && h === 12) {
+            h = 0;
+          }
+          if (h >= 0 && h <= 23 && min >= 0 && min <= 59) {
+            next.hour = h;
+            next.minute = min;
+            next.hourUnknown = false;
+          }
+        } else if (colonTimeMatch) {
+          next.hour = parseInt(colonTimeMatch[1], 10);
+          next.minute = parseInt(colonTimeMatch[2], 10);
+          next.hourUnknown = false;
+        }
+      }
+    }
+  }
+
+  // 4. 성별 추출
+  if (/남자|남성|남생|건명|아들|총각|남(?:\s|$|,|\.)/.test(text)) {
+    next.gender = 'male';
+  } else if (/여자|여성|여생|곤명|딸|처녀|여(?:\s|$|,|\.)/.test(text)) {
+    next.gender = 'female';
+  }
+
+  // 5. 출생 도시 권역 추출
+  for (const city of CITY_KEYWORDS) {
+    if (city.keywords.some((kw) => text.includes(kw))) {
+      next.cityId = city.id;
+      next.cityLabel = city.label;
+      break;
+    }
+  }
+
+  // 6. 매운맛 수위 조절 키워드
+  if (/살살|순한\s*맛|부드럽게|상처받/.test(text)) {
+    next.roastIntensity = 1;
+  } else if (/중간\s*맛|적당히/.test(text)) {
+    next.roastIntensity = 2;
+  } else if (/마라\s*맛|제일\s*맵게|세게|뼈\s*때려|패줘|조져/.test(text)) {
+    next.roastIntensity = 3;
+  }
+
+  // 7. 궁금한 영역 키워드 감지
+  if (/연애|결혼|짝|남친|여친|썸|이별|배우자|애인/.test(text)) {
+    next.focusTopic = '연애·결혼과 반복되는 관계 패턴 집중 팩폭';
+  } else if (/돈|재물|부자|투자|주식|사업|창업|매출/.test(text)) {
+    next.focusTopic = '돈·재물 그릇과 사업·투자 성향 집중 팩폭';
+  } else if (/이직|직장|취업|회사|승진|진로|적성|커리어/.test(text)) {
+    next.focusTopic = '직장·이직·커리어 성공 전략과 실패 패턴 해부';
+  } else if (/올해|내년|대운|신년|운세/.test(text)) {
+    next.focusTopic = '현재 대운·세운과 향후 5년 승부처 집중 분석';
+  }
+
+  // 8. 이름 추출 ("내 이름은 김철수", "이름은 지민이야")
+  const nameMatch = text.match(/이름은?\s*([가-힣]{2,4})(?:이야|입니다|야|이고|요|\s|$)/);
+  if (nameMatch) {
+    next.name = nameMatch[1];
+  }
+
+  return next;
+}
+
+/**
+ * 현재까지 모인 DraftBirthState를 점검해 빠진 항목이 있으면 현묵 도사 캐릭터 대사 + 원터치 선택칩 반환
+ */
+export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionStep {
+  if (!draft.year || !draft.month || !draft.day) {
+    return {
+      missingKey: 'birthDate',
+      mood: 'idle',
+      hyunmukLine:
+        '생년월일이 빠졌잖냐. 몇 년 몇 월 며칠에 태어났는지부터 똑바로 말해 봐. “95년 5월 15일 양력 오후 2시 서울 남자”처럼 한 번에 툭 던져도 알아듣는다.',
+      quickChips: [
+        '95년 5월 15일 양력',
+        '88년 8월 12일 양력',
+        '65년 3월 20일 음력',
+      ],
+    };
+  }
+
+  if (!draft.calendarType) {
+    return {
+      missingKey: 'calendarType',
+      mood: 'sigh',
+      hyunmukLine: `${draft.year}년 ${draft.month}월 ${draft.day}일… 그게 양력이냐, 음력이냐? 만세력 절기 잡으려면 역법부터 확실해야지.`,
+      quickChips: ['양력이야', '음력(평달)이야', '음력 윤달이야'],
+    };
+  }
+
+  if (draft.hour === undefined && !draft.hourUnknown) {
+    return {
+      missingKey: 'birthTime',
+      mood: 'idle',
+      hyunmukLine:
+        '태어난 시간은 몇 시 몇 분이냐? 시주(時柱)가 있어야 네 말년과 숨겨진 본성까지 다 까본다. 정 모르면 모른다고 해.',
+      quickChips: ['오전 9시 30분', '오후 2시 30분', '밤 11시 20분', '태어난 시간은 몰라'],
+    };
+  }
+
+  if (!draft.gender && !draft.cityId) {
+    return {
+      missingKey: 'genderAndCity',
+      mood: 'sigh',
+      hyunmukLine:
+        '거의 다 됐다. 성별(대운 순·역행 기준)이랑 태어난 지역(진태양시 경도 보정용)만 마저 불어라. 예: “서울 남자” 또는 “부산 여자”.',
+      quickChips: ['서울 남자', '서울 여자', '경기 남자', '경기 여자', '부산 남자', '부산 여자'],
+    };
+  }
+
+  if (!draft.gender) {
+    return {
+      missingKey: 'gender',
+      mood: 'idle',
+      hyunmukLine: '대운 순행·역행 계산해야 하니까 성별만 알려줘라. 남자냐, 여자냐?',
+      quickChips: ['남자야', '여자야'],
+    };
+  }
+
+  if (!draft.cityId) {
+    return {
+      missingKey: 'city',
+      mood: 'idle',
+      hyunmukLine:
+        '어느 동네에서 태어났냐? 서울이랑 부산만 해도 태양시가 8분 넘게 차이 난다. 태어난 도시만 찍어 봐.',
+      quickChips: ['서울', '경기', '인천', '부산', '대구', '대전', '광주', '제주'],
+    };
+  }
+
+  return {
+    missingKey: 'ready',
+    mood: 'analyzing',
+    hyunmukLine: '좋아, 원국 산출에 필요한 조건은 전부 확보했다. 변명할 준비 하지 마라. 지금 바로 천문 만세력과 지장간을 연다.',
+    quickChips: [],
+  };
+}
+
+export function finalizeDraftToBirthInput(draft: DraftBirthState): BirthInput {
+  return {
+    name: draft.name || '',
+    year: draft.year ?? 1995,
+    month: draft.month ?? 5,
+    day: draft.day ?? 15,
+    calendarType: draft.calendarType ?? 'solar',
+    isLeapMonth: draft.isLeapMonth ?? false,
+    hour: draft.hour ?? 12,
+    minute: draft.minute ?? 0,
+    hourUnknown: draft.hourUnknown ?? false,
+    cityId: draft.cityId ?? 'seoul',
+    gender: draft.gender ?? 'male',
+    jasiMode: 'yajasi_split',
+    useTrueSolarTime: true,
+    focusTopic: draft.focusTopic || '전반적인 인생 팩트폭격',
+    roastIntensity: draft.roastIntensity ?? 3,
+  };
+}
+
+export function formatDraftStatusBadge(draft: DraftBirthState): string {
+  const parts: string[] = [];
+  if (draft.year && draft.month && draft.day) {
+    parts.push(`${draft.year}.${draft.month}.${draft.day}`);
+  }
+  if (draft.calendarType) {
+    parts.push(
+      draft.calendarType === 'solar' ? '양력' : draft.isLeapMonth ? '음력(윤달)' : '음력'
+    );
+  }
+  if (draft.hourUnknown) {
+    parts.push('시간미상');
+  } else if (draft.hour !== undefined) {
+    parts.push(`${String(draft.hour).padStart(2, '0')}:${String(draft.minute ?? 0).padStart(2, '0')}`);
+  }
+  if (draft.cityLabel) {
+    parts.push(draft.cityLabel);
+  }
+  if (draft.gender) {
+    parts.push(draft.gender === 'male' ? '남성' : '여성');
+  }
+  return parts.length > 0 ? parts.join(' · ') : '출생 정보 수집 중...';
+}

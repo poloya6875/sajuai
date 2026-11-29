@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   StyleSheet,
   Text,
@@ -10,9 +10,11 @@ import {
   Platform,
   SafeAreaView,
   StatusBar as RNStatusBar,
+  Modal,
   Linking,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import * as Haptics from 'expo-haptics';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
@@ -20,33 +22,72 @@ import {
   SajuAnalysisPacket,
   calculatePrecisionSaju,
 } from './src/engine/sajuEngine';
+import {
+  DraftBirthState,
+  evaluateNextInterviewStep,
+  finalizeDraftToBirthInput,
+  formatDraftStatusBadge,
+  mergeNaturalInputIntoDraft,
+} from './src/engine/naturalBirthParser';
+import { buildInstantRoastPreview } from './src/engine/instantRoastPreview';
 import { buildHardRoastPrompt } from './src/engine/roastPrompt';
 import {
   checkPendingWebOAuthCallback,
   FREE_INSTANT_MODEL_ID,
   generateHardRoastAnalysis,
+  generateHyunmukDialogueReply,
   getSavedAuthState,
   logoutOpenRouter,
   saveDirectGeminiKey,
   saveSelectedModel,
   signInWithOpenRouterOAuth,
 } from './src/services/aiService';
+import { speakHyunmukLine, stopHyunmukSpeech } from './src/services/voiceService';
+import { AnimeDialogueStage, HyunmukMood } from './src/components/AnimeDialogueStage';
+import { VoicePromptBar } from './src/components/VoicePromptBar';
 import { BirthInputCard } from './src/components/BirthInputCard';
 import { SajuPillarBoard } from './src/components/SajuPillarBoard';
 import { RoastHubAndReport } from './src/components/RoastHubAndReport';
+import { MarkdownBody } from './src/components/MarkdownBody';
 
-const IMG_HERO = require('./assets/characters/master_hero.jpg');
-const LAST_BIRTH_STORAGE_KEY = '@sajuai_last_birth_input';
+const IMG_AVATAR = require('./assets/characters/master_roast_avatar.jpg');
+const VOICE_PREF_KEY = '@sajuai_voice_enabled';
 
-const DEFAULT_BIRTH_INPUT: BirthInput = {
+interface DialogueMessage {
+  id: string;
+  sender: 'hyunmuk' | 'user';
+  text: string;
+  fromVoice?: boolean;
+  mood?: HyunmukMood;
+  attachedSajuCard?: boolean;
+}
+
+const OPENING_LINE =
+  '왔냐. 듣기 좋은 위로받으러 왔으면 번지수 틀렸고, 네 인생이 왜 도돌이표인지 알고 싶으면 앉아라.\n생년월일(양·음력), 태어난 시간, 지역, 성별—아래 마이크(🎙️) 누르고 말로 툭 던지든 채팅으로 치든 편한 대로 불어 봐.';
+
+const STARTER_CHIPS = [
+  '95년 5월 15일 양력 오후 2시 반 서울 남자',
+  '98년 11월 3일 양력 밤 10시 경기 여자 연애운 패줘',
+  '65년 3월 20일 음력 아침 7시 부산 여자',
+];
+
+const FOLLOWUP_CHIPS = [
+  '내 성격에서 제일 답 없는 약점 더 세게 패줘',
+  '내 연애가 왜 맨날 꼬이는지 직설적으로 말해봐',
+  '올해 이직·사업·재물 타이밍 냉정하게 봐줘',
+  '내 인생 전성기 대운은 대체 언제 오냐?',
+  '다른 사람 사주 새로 볼래',
+];
+
+const DEFAULT_MANUAL_INPUT: BirthInput = {
   name: '',
-  year: 1965,
+  year: 1995,
   month: 5,
   day: 15,
-  calendarType: 'lunar',
+  calendarType: 'solar',
   isLeapMonth: false,
   hour: 14,
-  minute: 0,
+  minute: 30,
   hourUnknown: false,
   cityId: 'seoul',
   gender: 'male',
@@ -56,30 +97,65 @@ const DEFAULT_BIRTH_INPUT: BirthInput = {
   roastIntensity: 3,
 };
 
-export default function App() {
-  const [birthInput, setBirthInput] = useState<BirthInput>(DEFAULT_BIRTH_INPUT);
-  const [packet, setPacket] = useState<SajuAnalysisPacket | null>(null);
-  const [showForm, setShowForm] = useState<boolean>(true);
-  const [validationError, setValidationError] = useState<string | null>(null);
+function buildCompactSajuSummaryForChat(p: SajuAnalysisPacket): string {
+  const { pillars, structure, currentDaeun, seunList } = p;
+  const thisYearSeun = seunList.find((s) => s.isThisYear);
+  return [
+    `원국: ${pillars.year.ganjiKo}(${pillars.year.ganjiHanja})년 ${pillars.month.ganjiKo}(${pillars.month.ganjiHanja})월 ${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일 ${
+      pillars.hour ? `${pillars.hour.ganjiKo}(${pillars.hour.ganjiHanja})시` : '(시주 미상)'
+    }`,
+    `일간/격국/강약: ${pillars.day.stem.ko}${pillars.day.stem.element} 일간, ${structure.gyeokguk}, ${structure.strengthLabel}(${structure.supportScore}점)`,
+    `오행분포: 목${structure.rawCharCounts.목} 화${structure.rawCharCounts.화} 토${structure.rawCharCounts.토} 금${structure.rawCharCounts.금} 수${structure.rawCharCounts.수} / 억부용신 후보: ${structure.eokbuCandidates.join('·')}`,
+    `합충작용: ${[...p.interactions.stemRelations, ...p.interactions.branchRelations].join(', ') || '없음'}`,
+    `현재 대운: ${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod})` : '정보없음'} / 올해 세운: ${
+      thisYearSeun ? `${thisYearSeun.year}년 ${thisYearSeun.ganjiKo}` : ''
+    }`,
+  ].join('\n');
+}
 
-  // AI 인증 & 분석 상태 (기본값: 로그인 불필요 무료 AI)
+export default function App() {
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+
+  // 대화형 출생 정보 수집 & 사주 원국 상태
+  const [draft, setDraft] = useState<DraftBirthState>({});
+  const [packet, setPacket] = useState<SajuAnalysisPacket | null>(null);
+  const [messages, setMessages] = useState<DialogueMessage[]>([
+    {
+      id: 'opening-1',
+      sender: 'hyunmuk',
+      text: OPENING_LINE,
+      mood: 'idle',
+    },
+  ]);
+  const [quickChips, setQuickChips] = useState<string[]>(STARTER_CHIPS);
+  const [mood, setMood] = useState<HyunmukMood>('idle');
+  const [spotlightLine, setSpotlightLine] = useState<string>(
+    '“생년월일시랑 태어난 동네, 성별부터 불어 봐. 마이크로 말해도 알아듣는다.”'
+  );
+  const [shakeTrigger, setShakeTrigger] = useState<number>(0);
+
+  // 상세 원국표 / 8단계 감정서 접기·펼치기 & 수동 입력 모달
+  const [showFullSheet, setShowFullSheet] = useState<boolean>(true);
+  const [showManualModal, setShowManualModal] = useState<boolean>(false);
+  const [manualValidationError, setManualValidationError] = useState<string | null>(null);
+
+  // 음성(TTS) 및 AI 상태
+  const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
+  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
   const [openRouterToken, setOpenRouterToken] = useState<string | null>(null);
   const [directGeminiKey, setDirectGeminiKey] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>(FREE_INSTANT_MODEL_ID);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [isChatReplying, setIsChatReplying] = useState<boolean>(false);
   const [roastMarkdown, setRoastMarkdown] = useState<string>('');
   const [aiError, setAiError] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
       try {
-        const savedInputJson = await AsyncStorage.getItem(LAST_BIRTH_STORAGE_KEY);
-        if (savedInputJson) {
-          const parsedInput: BirthInput = JSON.parse(savedInputJson);
-          setBirthInput(parsedInput);
-          const restoredPacket = calculatePrecisionSaju(parsedInput);
-          setPacket(restoredPacket);
-        }
+        const savedVoice = await AsyncStorage.getItem(VOICE_PREF_KEY);
+        const voiceOn = savedVoice !== 'false';
+        setVoiceEnabled(voiceOn);
 
         const auth = await getSavedAuthState();
         setOpenRouterToken(auth.openRouterToken);
@@ -89,29 +165,71 @@ export default function App() {
         const exchangedToken = await checkPendingWebOAuthCallback();
         if (exchangedToken) {
           setOpenRouterToken(exchangedToken);
-          if (savedInputJson) {
-            setShowForm(false);
-          }
+        }
+
+        if (voiceOn && Platform.OS !== 'web') {
+          void speakHyunmukLine(OPENING_LINE, {
+            onStart: () => setIsSpeaking(true),
+            onDone: () => setIsSpeaking(false),
+          });
         }
       } catch (err) {
-        console.warn('Init restore warning:', err);
+        console.warn('Init warning:', err);
       }
     })();
+    return () => {
+      void stopHyunmukSpeech();
+    };
   }, []);
 
-  const executeRoast = async (
-    systemPrompt: string,
-    userPrompt: string,
-    overrideModelId?: string
+  const scrollToBottom = () => {
+    setTimeout(() => {
+      scrollRef.current?.scrollToEnd({ animated: true });
+    }, 120);
+  };
+
+  const sayAsHyunmuk = (
+    text: string,
+    nextMood: HyunmukMood,
+    options?: { attachSaju?: boolean; triggerShake?: boolean; speakNow?: boolean }
   ) => {
+    const newMsg: DialogueMessage = {
+      id: `hm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      sender: 'hyunmuk',
+      text,
+      mood: nextMood,
+      attachedSajuCard: options?.attachSaju,
+    };
+    setMessages((prev) => [...prev, newMsg]);
+    setMood(nextMood);
+    setSpotlightLine(`“${text.replace(/\n+/g, ' ').slice(0, 88)}”`);
+
+    if (options?.triggerShake) {
+      setShakeTrigger((n) => n + 1);
+      if (Platform.OS !== 'web') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning);
+      }
+    }
+
+    if (voiceEnabled && options?.speakNow !== false) {
+      void speakHyunmukLine(text, {
+        onStart: () => setIsSpeaking(true),
+        onDone: () => setIsSpeaking(false),
+      });
+    }
+    scrollToBottom();
+  };
+
+  const runFullEightStageRoast = async (computedPacket: SajuAnalysisPacket) => {
     try {
       setIsAnalyzing(true);
       setAiError(null);
       setRoastMarkdown('');
+      const builtPrompts = buildHardRoastPrompt(computedPacket);
       const resultMd = await generateHardRoastAnalysis({
-        systemPrompt,
-        userPrompt,
-        modelId: overrideModelId ?? selectedModel,
+        systemPrompt: builtPrompts.systemPrompt,
+        userPrompt: builtPrompts.userPrompt,
+        modelId: selectedModel,
         openRouterToken,
         directGeminiKey,
         onStreamUpdate: (partial) => {
@@ -119,163 +237,390 @@ export default function App() {
         },
       });
       setRoastMarkdown(resultMd);
+      setMood('roast');
+      setShakeTrigger((n) => n + 1);
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : 'AI 분석 요청 중 오류가 발생했습니다.';
+      const msg = e instanceof Error ? e.message : 'AI 감정서 생성 중 오류가 발생했습니다.';
       setAiError(msg);
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  const handleCalculateSaju = async (newInput: BirthInput) => {
+  const lockInSajuAndRoast = (finalInput: BirthInput) => {
     try {
-      setValidationError(null);
-      const computed = calculatePrecisionSaju(newInput);
-      setBirthInput(newInput);
+      setManualValidationError(null);
+      const computed = calculatePrecisionSaju(finalInput);
       setPacket(computed);
-      setRoastMarkdown('');
-      setAiError(null);
-      setShowForm(false);
-      await AsyncStorage.setItem(LAST_BIRTH_STORAGE_KEY, JSON.stringify(newInput));
+      setShowFullSheet(true);
+      setQuickChips(FOLLOWUP_CHIPS);
 
-      // 어르신 원터치 UX: 출생정보 입력 후 버튼 한 번만 누르면 로그인 없이 즉시 AI 감정서 자동 실행!
-      const builtPrompts = buildHardRoastPrompt(computed);
-      void executeRoast(builtPrompts.systemPrompt, builtPrompts.userPrompt);
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '만세력 계산 중 오류가 발생했습니다.';
-      setValidationError(msg);
+      const preview = buildInstantRoastPreview(computed);
+      const introRoast =
+        `원국 확정 완료. ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
+          computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
+        } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 구조다.\n\n` +
+        `${preview.behaviorPattern}\n\n` +
+        `🔥 한마디 먼저 하자면: “${preview.spicyOneLiner}”\n` +
+        `아래에 8단계 정밀 감정서를 실시간으로 써 내려가고 있으니 읽고 더 물어볼 게 있으면 바로 말 걸어라.`;
+
+      sayAsHyunmuk(introRoast, 'roast', {
+        attachSaju: true,
+        triggerShake: true,
+        speakNow: true,
+      });
+
+      void runFullEightStageRoast(computed);
+    } catch (err: unknown) {
+      const errMsg = err instanceof Error ? err.message : '만세력 계산 오류';
+      sayAsHyunmuk(
+        `잠깐, 달력 계산이 안 맞는다. ${errMsg} 다시 정확히 말해 봐라.`,
+        'sigh',
+        { speakNow: true }
+      );
     }
   };
 
-  const handleLoginOpenRouter = async () => {
-    try {
-      setAiError(null);
-      const token = await signInWithOpenRouterOAuth();
-      if (token) {
-        setOpenRouterToken(token);
+  const handleResetSession = () => {
+    void stopHyunmukSpeech();
+    setIsSpeaking(false);
+    setDraft({});
+    setPacket(null);
+    setRoastMarkdown('');
+    setAiError(null);
+    setMood('idle');
+    setQuickChips(STARTER_CHIPS);
+    const resetLine =
+      '판 새로 깔았다. 새로 볼 사람의 생년월일(양·음력), 태어난 시간, 지역, 성별을 말하거나 입력해 봐라.';
+    setMessages([
+      {
+        id: `reset-${Date.now()}`,
+        sender: 'hyunmuk',
+        text: resetLine,
+        mood: 'idle',
+      },
+    ]);
+    setSpotlightLine(`“${resetLine}”`);
+    if (voiceEnabled) {
+      void speakHyunmukLine(resetLine, {
+        onStart: () => setIsSpeaking(true),
+        onDone: () => setIsSpeaking(false),
+      });
+    }
+  };
+
+  const handleUserPrompt = async (userText: string, fromVoice = false) => {
+    const userMsg: DialogueMessage = {
+      id: `usr-${Date.now()}`,
+      sender: 'user',
+      text: userText,
+      fromVoice,
+    };
+    setMessages((prev) => [...prev, userMsg]);
+    scrollToBottom();
+
+    // "새로 볼래" / "처음부터" 명령 감지
+    if (/다른\s*사람\s*사주\s*새로|새로\s*볼래|처음부터\s*다시|초기화/.test(userText)) {
+      setTimeout(() => handleResetSession(), 180);
+      return;
+    }
+
+    // 1. 아직 사주 원국이 확정되기 전 -> 대화형 출생정보 인터뷰 진행
+    if (!packet) {
+      const merged = mergeNaturalInputIntoDraft(draft, userText);
+      setDraft(merged);
+
+      const step = evaluateNextInterviewStep(merged);
+      if (step.missingKey !== 'ready') {
+        setQuickChips(step.quickChips);
+        sayAsHyunmuk(step.hyunmukLine, step.mood, { speakNow: true });
+        return;
       }
+
+      // 모든 필수 출생정보 수집 완료! 즉시 원국 산출 & 팩폭 개시
+      const birthInput = finalizeDraftToBirthInput(merged);
+      lockInSajuAndRoast(birthInput);
+      return;
+    }
+
+    // 2. 이미 사주 원국이 확정된 이후 -> 현묵 도사와 무제한 실시간 티키타카 사주 상담!
+    try {
+      setIsChatReplying(true);
+      setMood('analyzing');
+      setSpotlightLine('“질문과 원국 대운의 합·충 관계를 대조하는 중이다...”');
+
+      const replyMsgId = `hm-reply-${Date.now()}`;
+      setMessages((prev) => [
+        ...prev,
+        { id: replyMsgId, sender: 'hyunmuk', text: '...', mood: 'analyzing' },
+      ]);
+      scrollToBottom();
+
+      const historyForAi: { role: 'user' | 'assistant'; text: string }[] = messages
+        .slice(-8)
+        .map((m) => ({
+          role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+          text: m.text,
+        }));
+
+      const finalReply = await generateHyunmukDialogueReply({
+        sajuContextSummary: buildCompactSajuSummaryForChat(packet),
+        history: historyForAi,
+        question: userText,
+        modelId: selectedModel,
+        openRouterToken,
+        directGeminiKey,
+        onStreamUpdate: (partial) => {
+          setMessages((prev) =>
+            prev.map((item) => (item.id === replyMsgId ? { ...item, text: partial } : item))
+          );
+        },
+      });
+
+      setMessages((prev) =>
+        prev.map((item) =>
+          item.id === replyMsgId ? { ...item, text: finalReply, mood: 'roast' } : item
+        )
+      );
+      setMood('roast');
+      setSpotlightLine(`“${finalReply.replace(/\n+/g, ' ').slice(0, 88)}”`);
+      setShakeTrigger((n) => n + 1);
+
+      if (voiceEnabled) {
+        void speakHyunmukLine(finalReply, {
+          onStart: () => setIsSpeaking(true),
+          onDone: () => setIsSpeaking(false),
+        });
+      }
+      scrollToBottom();
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : '로그인 연동 중 오류가 발생했습니다.';
-      setAiError(msg);
+      const errText = e instanceof Error ? e.message : '응답 지연';
+      sayAsHyunmuk(`기류가 잠깐 끊겼다 (${errText}). 다시 한 번 물어봐라.`, 'sigh');
+    } finally {
+      setIsChatReplying(false);
     }
   };
 
-  const handleLogoutOpenRouter = async () => {
-    await logoutOpenRouter();
-    setOpenRouterToken(null);
-    setSelectedModel(FREE_INSTANT_MODEL_ID);
-    await saveSelectedModel(FREE_INSTANT_MODEL_ID);
+  const handleToggleVoice = async () => {
+    const next = !voiceEnabled;
+    setVoiceEnabled(next);
+    await AsyncStorage.setItem(VOICE_PREF_KEY, String(next));
+    if (!next) {
+      await stopHyunmukSpeech();
+      setIsSpeaking(false);
+    }
   };
 
-  const handleSelectModel = async (modelId: string) => {
-    setSelectedModel(modelId);
-    await saveSelectedModel(modelId);
-  };
-
-  const handleSaveDirectKey = async (key: string) => {
-    await saveDirectGeminiKey(key);
-    setDirectGeminiKey(key.trim() || null);
-  };
+  const statusBadgeText = packet
+    ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주 · ${packet.structure.gyeokguk}`
+    : formatDraftStatusBadge(draft);
 
   return (
     <SafeAreaView style={styles.safeArea}>
       <StatusBar style="light" />
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={styles.flexOne}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        <View style={styles.mainShell}>
+          {/* 상단 라이브 애니메이션 캐릭터 스테이지 */}
+          <View style={styles.stagePadding}>
+            <AnimeDialogueStage
+              mood={mood}
+              isSpeaking={isSpeaking}
+              isAnalyzing={isAnalyzing || isChatReplying}
+              voiceEnabled={voiceEnabled}
+              statusBadgeText={statusBadgeText}
+              latestSpotlightLine={spotlightLine}
+              shakeTrigger={shakeTrigger}
+              onToggleVoice={handleToggleVoice}
+              onOpenManualModal={() => setShowManualModal(true)}
+              onResetSession={handleResetSession}
+              compactMode={Boolean(packet)}
+            />
+          </View>
+
+          {/* 중앙 비주얼 노벨 대화 스트림 & 원국/감정서 */}
           <ScrollView
-            style={styles.scroll}
-            contentContainerStyle={styles.scrollContent}
+            ref={scrollRef}
+            style={styles.chatScroll}
+            contentContainerStyle={styles.chatScrollContent}
             keyboardShouldPersistTaps="handled"
           >
-            <View style={styles.centerColumn}>
-              {/* 히어로 배너 */}
-              <View style={styles.heroCard}>
-                <Image source={IMG_HERO} style={styles.heroImage} resizeMode="cover" />
-                <View style={styles.heroTextBox}>
-                  <View style={styles.heroTopPillRow}>
-                    <Text style={styles.heroModePill}>🔥 회원가입 · 로그인 없음 (무료)</Text>
-                    <Text style={styles.heroSubPill}>정통 만세력 × 실전명리</Text>
+            <View style={styles.centerCol}>
+              {messages.map((msg) => {
+                if (msg.sender === 'user') {
+                  return (
+                    <View key={msg.id} style={styles.userBubbleRow}>
+                      <View style={styles.userBubble}>
+                        {msg.fromVoice && (
+                          <Text style={styles.voiceSentTag}>🎙️ 음성 발화</Text>
+                        )}
+                        <Text style={styles.userBubbleText}>{msg.text}</Text>
+                      </View>
+                    </View>
+                  );
+                }
+
+                return (
+                  <View key={msg.id} style={styles.masterBlock}>
+                    <View style={styles.masterBubbleRow}>
+                      <Image source={IMG_AVATAR} style={styles.chatAvatar} />
+                      <View style={styles.masterBubble}>
+                        <View style={styles.masterBubbleTop}>
+                          <Text style={styles.masterName}>현묵(玄墨)</Text>
+                          <TouchableOpacity
+                            style={styles.replayVoiceBtn}
+                            onPress={() =>
+                              speakHyunmukLine(msg.text, {
+                                onStart: () => setIsSpeaking(true),
+                                onDone: () => setIsSpeaking(false),
+                              })
+                            }
+                          >
+                            <Text style={styles.replayVoiceText}>🔊 대사 듣기</Text>
+                          </TouchableOpacity>
+                        </View>
+                        <MarkdownBody content={msg.text} largeText={false} />
+                      </View>
+                    </View>
+
+                    {/* 원국 확정 메시지에 인라인 소환되는 만세력 원국표 & 8단계 풀 감정서 */}
+                    {msg.attachedSajuCard && packet && (
+                      <View style={styles.inlineSajuDeck}>
+                        <TouchableOpacity
+                          style={styles.sheetToggleBar}
+                          onPress={() => setShowFullSheet((v) => !v)}
+                          activeOpacity={0.85}
+                        >
+                          <Text style={styles.sheetToggleText}>
+                            🧭 확정 사주 원국표 & 8단계 정밀 감정서{' '}
+                            {showFullSheet ? '접기 ▲' : '펼쳐보기 ▼'}
+                          </Text>
+                        </TouchableOpacity>
+
+                        {showFullSheet && (
+                          <View style={{ gap: 14 }}>
+                            <SajuPillarBoard packet={packet} />
+                            <RoastHubAndReport
+                              packet={packet}
+                              openRouterToken={openRouterToken}
+                              directGeminiKey={directGeminiKey}
+                              selectedModel={selectedModel}
+                              onSelectModel={async (id) => {
+                                setSelectedModel(id);
+                                await saveSelectedModel(id);
+                              }}
+                              onLoginOpenRouter={async () => {
+                                const tk = await signInWithOpenRouterOAuth();
+                                if (tk) setOpenRouterToken(tk);
+                              }}
+                              onLogoutOpenRouter={async () => {
+                                await logoutOpenRouter();
+                                setOpenRouterToken(null);
+                              }}
+                              onSaveDirectKey={async (k) => {
+                                await saveDirectGeminiKey(k);
+                                setDirectGeminiKey(k.trim() || null);
+                              }}
+                              onRunInAppRoast={() => runFullEightStageRoast(packet)}
+                              isAnalyzing={isAnalyzing}
+                              roastMarkdown={roastMarkdown}
+                              onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
+                              errorMessage={aiError}
+                            />
+                          </View>
+                        )}
+                      </View>
+                    )}
                   </View>
-                  <Text style={styles.heroTitle}>현묵(玄墨) 초정밀 사주 감정소</Text>
-                  <Text style={styles.heroQuote}>
-                    {`“듣기 좋은 위로 따윈 기대하지 마라. 네 사주 원국에 박힌 행동 패턴과 대운 흐름을 정확히 짚어 주지.”`}
-                  </Text>
-                </View>
-              </View>
+                );
+              })}
 
-              {/* 결과 화면일 때 출생정보 수정 바 */}
-              {packet && !showForm && (
-                <TouchableOpacity
-                  style={styles.editBirthBar}
-                  onPress={() => setShowForm(true)}
-                  activeOpacity={0.85}
-                >
-                  <Text style={styles.editBirthText}>
-                    ✏️ 다른 가족 · 지인 사주 넣기 / 생년월일 수정하기
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* 출생 정보 입력 폼 */}
-              {showForm && (
-                <BirthInputCard
-                  initialValue={birthInput}
-                  onSubmit={handleCalculateSaju}
-                  validationError={validationError}
-                />
-              )}
-
-              {packet && showForm && (
-                <TouchableOpacity
-                  style={styles.backToResultBtn}
-                  onPress={() => setShowForm(false)}
-                >
-                  <Text style={styles.backToResultText}>
-                    방금 본 사주 원국 & 풀이 결과로 돌아가기 ▼
-                  </Text>
-                </TouchableOpacity>
-              )}
-
-              {/* 정밀 만세력 원국표 + 현묵 도사 자동 AI 감정서 */}
-              {packet && !showForm && (
-                <>
-                  <SajuPillarBoard packet={packet} />
-                  <RoastHubAndReport
-                    packet={packet}
-                    openRouterToken={openRouterToken}
-                    directGeminiKey={directGeminiKey}
-                    selectedModel={selectedModel}
-                    onSelectModel={handleSelectModel}
-                    onLoginOpenRouter={handleLoginOpenRouter}
-                    onLogoutOpenRouter={handleLogoutOpenRouter}
-                    onSaveDirectKey={handleSaveDirectKey}
-                    onRunInAppRoast={(sys, usr) => executeRoast(sys, usr)}
-                    isAnalyzing={isAnalyzing}
-                    roastMarkdown={roastMarkdown}
-                    onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
-                    errorMessage={aiError}
-                  />
-                </>
-              )}
-
-              <View style={styles.footer}>
-                <Text style={styles.footerText}>
-                  본 앱의 만세력은 천문 24절기(분 단위)·역대 표준자오선·서머타임·지역 경도 보정을 반영해 산출하며, 사주 해석은 과학적 확정 예언이 아닌 명리학 체계 내부의 성향 분석입니다.
-                </Text>
+              <View style={styles.footerMini}>
                 <TouchableOpacity
                   onPress={() =>
                     Linking.openURL('https://poloya6875.github.io/sajuai/privacy.html')
                   }
-                  style={styles.privacyLinkBtn}
                 >
-                  <Text style={styles.privacyLinkText}>개인정보처리방침 (Privacy Policy)</Text>
+                  <Text style={styles.privacyMiniText}>
+                    개인정보처리방침 · 명리학 엔터테인먼트 안내
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
           </ScrollView>
-        </KeyboardAvoidingView>
+
+          {/* 하단 음성 지원 프롬프트 입력 바 */}
+          <View style={styles.bottomBarShell}>
+            <View style={styles.centerCol}>
+              <VoicePromptBar
+                quickChips={quickChips}
+                placeholder={
+                  packet
+                    ? '현묵에게 궁금한 걸 말하거나 물어보세요 (연애·이직·재물·궁합)'
+                    : '🎙️ 마이크를 누르거나 생년월일·시간·지역·성별을 말해 보세요'
+                }
+                disabled={isChatReplying}
+                directGeminiKey={directGeminiKey}
+                onSendPrompt={handleUserPrompt}
+              />
+            </View>
+          </View>
+        </View>
+
+        {/* 수동 입력 모달 (원하는 분만 사용) */}
+        <Modal
+          visible={showManualModal}
+          animationType="slide"
+          transparent={true}
+          onRequestClose={() => setShowManualModal(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <View style={styles.modalSheet}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>📋 수동으로 출생 정보 정확히 넣기</Text>
+                <TouchableOpacity
+                  style={styles.modalCloseBtn}
+                  onPress={() => setShowManualModal(false)}
+                >
+                  <Text style={styles.modalCloseText}>닫기 ✕</Text>
+                </TouchableOpacity>
+              </View>
+              <ScrollView keyboardShouldPersistTaps="handled">
+                <BirthInputCard
+                  initialValue={
+                    packet ? packet.input : DEFAULT_MANUAL_INPUT
+                  }
+                  onSubmit={(manualInput) => {
+                    try {
+                      calculatePrecisionSaju(manualInput);
+                      setShowManualModal(false);
+                      const summaryMsg = `${manualInput.year}년 ${manualInput.month}월 ${
+                        manualInput.day
+                      }일 (${manualInput.calendarType === 'solar' ? '양력' : '음력'}) ${
+                        manualInput.hourUnknown
+                          ? '시간미상'
+                          : `${manualInput.hour}시 ${manualInput.minute}분`
+                      } · ${manualInput.gender === 'male' ? '남성' : '여성'}`;
+                      setMessages((prev) => [
+                        ...prev,
+                        { id: `usr-m-${Date.now()}`, sender: 'user', text: summaryMsg },
+                      ]);
+                      lockInSajuAndRoast(manualInput);
+                    } catch (e: unknown) {
+                      setManualValidationError(
+                        e instanceof Error ? e.message : '입력값 오류'
+                      );
+                    }
+                  }}
+                  validationError={manualValidationError}
+                />
+              </ScrollView>
+            </View>
+          </View>
+        </Modal>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -283,124 +628,179 @@ export default function App() {
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: '#08090F',
+    backgroundColor: '#07080F',
     paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 28) : 0,
   },
-  scroll: {
+  flexOne: {
     flex: 1,
   },
-  scrollContent: {
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 42,
+  mainShell: {
+    flex: 1,
     alignItems: 'center',
   },
-  centerColumn: {
+  stagePadding: {
     width: '100%',
-    maxWidth: 540,
-    gap: 14,
+    maxWidth: 560,
+    paddingHorizontal: 10,
+    paddingTop: 6,
+    paddingBottom: 6,
   },
-  heroCard: {
-    borderRadius: 20,
-    overflow: 'hidden',
-    backgroundColor: '#10121B',
-    borderWidth: 1.2,
-    borderColor: '#2B253A',
-  },
-  heroImage: {
+  chatScroll: {
+    flex: 1,
     width: '100%',
-    height: 250,
-    backgroundColor: '#08090F',
   },
-  heroTextBox: {
-    padding: 16,
-    gap: 6,
-    backgroundColor: '#10121C',
-    borderTopWidth: 1,
-    borderTopColor: '#292238',
+  chatScrollContent: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
   },
-  heroTopPillRow: {
+  centerCol: {
+    width: '100%',
+    maxWidth: 560,
+    gap: 12,
+  },
+  masterBlock: {
+    gap: 10,
+  },
+  masterBubbleRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    gap: 9,
+  },
+  chatAvatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    marginTop: 2,
+  },
+  masterBubble: {
+    flex: 1,
+    backgroundColor: '#131624',
+    borderRadius: 18,
+    borderTopLeftRadius: 4,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#2B304A',
     gap: 6,
+  },
+  masterBubbleTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
     marginBottom: 2,
   },
-  heroModePill: {
-    backgroundColor: '#102A20',
-    color: '#6EE7B7',
-    fontSize: 11.5,
-    fontWeight: '900',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    borderWidth: 1,
-    borderColor: '#10B981',
-  },
-  heroSubPill: {
-    backgroundColor: '#1F1B12',
+  masterName: {
     color: '#F3CF7A',
-    fontSize: 11.5,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  replayVoiceBtn: {
+    backgroundColor: '#1E2236',
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 6,
     borderWidth: 1,
-    borderColor: '#69531E',
+    borderColor: '#363D5E',
   },
-  heroTitle: {
-    color: '#F8FAFC',
-    fontSize: 21,
-    fontWeight: '900',
-    letterSpacing: -0.4,
-  },
-  heroQuote: {
+  replayVoiceText: {
     color: '#CBD5E1',
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 11,
+    fontWeight: '700',
   },
-  editBirthBar: {
-    backgroundColor: '#171A29',
+  userBubbleRow: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+  },
+  userBubble: {
+    maxWidth: '82%',
+    backgroundColor: '#2A111E',
+    borderRadius: 18,
+    borderTopRightRadius: 4,
+    paddingVertical: 11,
+    paddingHorizontal: 15,
+    borderWidth: 1,
+    borderColor: '#E11D48',
+    gap: 3,
+  },
+  voiceSentTag: {
+    color: '#F3CF7A',
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  userBubbleText: {
+    color: '#FFF1F2',
+    fontSize: 14.5,
+    fontWeight: '700',
+    lineHeight: 21,
+  },
+  inlineSajuDeck: {
+    marginTop: 4,
+    gap: 10,
+  },
+  sheetToggleBar: {
+    backgroundColor: '#1A1626',
     borderRadius: 12,
-    paddingVertical: 13,
+    paddingVertical: 11,
     paddingHorizontal: 14,
     borderWidth: 1,
     borderColor: '#D4AF37',
     alignItems: 'center',
   },
-  editBirthText: {
+  sheetToggleText: {
     color: '#F3CF7A',
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '900',
   },
-  backToResultBtn: {
+  bottomBarShell: {
+    width: '100%',
+    backgroundColor: '#0A0C14',
+    alignItems: 'center',
+  },
+  footerMini: {
     paddingVertical: 8,
     alignItems: 'center',
   },
-  backToResultText: {
-    color: '#94A3B8',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  footer: {
-    marginTop: 12,
-    paddingHorizontal: 6,
-  },
-  footerText: {
+  privacyMiniText: {
     color: '#475569',
     fontSize: 11,
-    lineHeight: 16,
-    textAlign: 'center',
-  },
-  privacyLinkBtn: {
-    marginTop: 8,
-    alignSelf: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-  },
-  privacyLinkText: {
-    color: '#64748B',
-    fontSize: 11.5,
     textDecorationLine: 'underline',
-    fontWeight: '600',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.78)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    maxHeight: '88%',
+    backgroundColor: '#0B0D16',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    padding: 16,
+    borderTopWidth: 1.5,
+    borderColor: '#D4AF37',
+    gap: 12,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalTitle: {
+    color: '#F3CF7A',
+    fontSize: 16,
+    fontWeight: '900',
+  },
+  modalCloseBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    backgroundColor: '#1B1F30',
+    borderRadius: 8,
+  },
+  modalCloseText: {
+    color: '#E2E8F0',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
 });

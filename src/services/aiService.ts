@@ -548,3 +548,45 @@ export async function generateHardRoastAnalysis(params: {
     return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
   }
 }
+
+/**
+ * 사주 원국 확정 후 현묵 도사와 실시간 티키타카 후속 대화 (음성 낭독에도 어울리는 직설 대사체)
+ */
+export async function generateHyunmukDialogueReply(params: {
+  sajuContextSummary: string;
+  history: { role: 'user' | 'assistant'; text: string }[];
+  question: string;
+  modelId: string;
+  openRouterToken: string | null;
+  directGeminiKey: string | null;
+  onStreamUpdate?: (partialText: string) => void;
+}): Promise<string> {
+  const sys = `너는 네오 오리엔탈 명리학자 캐릭터 '현묵(玄墨)'이다.
+반말에 가깝거나 시크하게 툭 던지는 냉소적 직설 화법("~다", "~지", "~해라")을 쓰되, 근거 없는 막말이 아니라 아래 확정 사주 원국(간지·십성·용신·대운·세운)을 정확히 근거로 들어 답해라.
+지금은 모바일 대화창(비주얼 노벨 + 음성 낭독) 상황이므로, 장황한 서론 없이 핵심 명리 근거 → 현실 행동 지침 → 마지막 뼈 때리는 한마디 순서로 4~7문장 내외로 밀도 높고 찰지게 대답해라.`;
+
+  const recentHistory = params.history
+    .slice(-6)
+    .map((m) => `${m.role === 'user' ? '의뢰인' : '현묵'}: ${m.text}`)
+    .join('\n');
+
+  const usr = `[의뢰인의 확정 사주 요약]
+${params.sajuContextSummary}
+
+[최근 대화 흐름]
+${recentHistory || '(첫 후속 질문)'}
+
+[의뢰인의 새 질문]
+"${params.question}"
+
+위 질문에 대해 현묵 캐릭터 그대로 명리학적 근거를 들어 날카롭게 답해라.`;
+
+  return await generateHardRoastAnalysis({
+    systemPrompt: sys,
+    userPrompt: usr,
+    modelId: params.modelId,
+    openRouterToken: params.openRouterToken,
+    directGeminiKey: params.directGeminiKey,
+    onStreamUpdate: params.onStreamUpdate,
+  });
+}
