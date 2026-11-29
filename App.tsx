@@ -10,6 +10,7 @@ import {
   Platform,
   SafeAreaView,
   StatusBar as RNStatusBar,
+  Linking,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -263,6 +264,14 @@ export default function App() {
                 <Text style={styles.footerText}>
                   본 앱의 만세력은 천문 24절기(분 단위)·역대 표준자오선·서머타임·지역 경도 보정을 반영해 산출하며, 사주 해석은 과학적 확정 예언이 아닌 명리학 체계 내부의 성향 분석입니다.
                 </Text>
+                <TouchableOpacity
+                  onPress={() =>
+                    Linking.openURL('https://poloya6875.github.io/sajuai/privacy.html')
+                  }
+                  style={styles.privacyLinkBtn}
+                >
+                  <Text style={styles.privacyLinkText}>개인정보처리방침 (Privacy Policy)</Text>
+                </TouchableOpacity>
               </View>
             </View>
           </ScrollView>
@@ -381,5 +390,17 @@ const styles = StyleSheet.create({
     fontSize: 11,
     lineHeight: 16,
     textAlign: 'center',
+  },
+  privacyLinkBtn: {
+    marginTop: 8,
+    alignSelf: 'center',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+  },
+  privacyLinkText: {
+    color: '#64748B',
+    fontSize: 11.5,
+    textDecorationLine: 'underline',
+    fontWeight: '600',
   },
 });
