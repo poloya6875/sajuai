@@ -2,10 +2,10 @@
 
 정통 명리학(자평진전·적천수·궁통보감)과 현대 실전 명리, 인터넷 사주 속설 교차검증을 결합한 **초정밀 사주 팩트폭격 안드로이드 앱**입니다.
 
-## 📲 바로 다운로드 & 실행 (v2.0.0 — 대화형 애니 & 양방향 음성 에디션)
-- **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v2.0.0)](https://github.com/poloya6875/sajuai/releases/download/v2.0.0/hyunmuk-saju-roast.apk)
-- **🏪 Google Play 업로드용(`.aab`) 원클릭 다운로드:** [hyunmuk-saju-roast.aab (v2.0.0)](https://github.com/poloya6875/sajuai/releases/download/v2.0.0/hyunmuk-saju-roast.aab)
-- **🏷️ GitHub 릴리즈 페이지:** https://github.com/poloya6875/sajuai/releases/tag/v2.0.0
+## 📲 바로 다운로드 & 실행 (v2.1.0 — 중후한 남성 박수무당 성우 보이스 & 신당 공수 에디션)
+- **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v2.1.0)](https://github.com/poloya6875/sajuai/releases/download/v2.1.0/hyunmuk-saju-roast.apk)
+- **🏪 Google Play 업로드용(`.aab`) 원클릭 다운로드:** [hyunmuk-saju-roast.aab (v2.1.0)](https://github.com/poloya6875/sajuai/releases/download/v2.1.0/hyunmuk-saju-roast.aab)
+- **🏷️ GitHub 릴리즈 페이지:** https://github.com/poloya6875/sajuai/releases/tag/v2.1.0
 - **🌐 모바일·PC 라이브 웹 버전:** https://poloya6875.github.io/sajuai/
 
 ## 핵심 특징
