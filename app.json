@@ -3,7 +3,7 @@
     "name": "현묵: 초정밀 사주 ROAST",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "2.1.1",
+    "version": "2.2.0",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 4,
+      "versionCode": 5,
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",

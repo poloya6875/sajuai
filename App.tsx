@@ -140,10 +140,12 @@ export default function App() {
   );
   const [shakeTrigger, setShakeTrigger] = useState<number>(0);
 
-  // 상세 원국표 / 8단계 감정서 접기·펼치기 & 수동 입력 모달
+  // 상단 현묵 캐릭터 스테이지 접기/펼치기 & 상세 원국표/수동 입력 모달
+  const [stageCollapsed, setStageCollapsed] = useState<boolean>(false);
   const [showFullSheet, setShowFullSheet] = useState<boolean>(true);
   const [showManualModal, setShowManualModal] = useState<boolean>(false);
   const [manualValidationError, setManualValidationError] = useState<string | null>(null);
+  const lastScrollYRef = useRef<number>(0);
 
   // 음성(TTS) 및 AI 상태
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
@@ -267,6 +269,7 @@ export default function App() {
       setManualValidationError(null);
       const computed = calculatePrecisionSaju(finalInput);
       setPacket(computed);
+      setStageCollapsed(true); // 사주 풀이가 시작되면 상단 캐릭터 박스를 자동으로 접어 스크롤 시야 확보
       setShowFullSheet(true);
       setQuickChips(FOLLOWUP_CHIPS);
 
@@ -303,6 +306,7 @@ export default function App() {
     setIsSpeaking(false);
     setDraft({});
     setPacket(null);
+    setStageCollapsed(false);
     setRoastMarkdown('');
     setAiError(null);
     setMood('idle');
@@ -447,7 +451,7 @@ export default function App() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <View style={styles.mainShell}>
-          {/* 상단 라이브 애니메이션 캐릭터 스테이지 */}
+          {/* 상단 라이브 애니메이션 캐릭터 스테이지 (사주 풀이 시 자동 접힘 지원) */}
           <View style={styles.stagePadding}>
             <AnimeDialogueStage
               mood={mood}
@@ -461,6 +465,8 @@ export default function App() {
               onOpenManualModal={() => setShowManualModal(true)}
               onResetSession={handleResetSession}
               compactMode={Boolean(packet)}
+              collapsed={stageCollapsed}
+              onToggleCollapse={() => setStageCollapsed((v) => !v)}
             />
           </View>
 
@@ -470,6 +476,15 @@ export default function App() {
             style={styles.chatScroll}
             contentContainerStyle={styles.chatScrollContent}
             keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={32}
+            onScroll={(e) => {
+              const y = e.nativeEvent.contentOffset.y;
+              const dy = y - lastScrollYRef.current;
+              lastScrollYRef.current = y;
+              if (packet && !stageCollapsed && y > 90 && dy > 18) {
+                setStageCollapsed(true);
+              }
+            }}
           >
             <View style={styles.centerCol}>
               {messages.map((msg) => {

@@ -36,17 +36,17 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   reset: require('../../assets/voices/reset.wav'),
   stem_0: require('../../assets/voices/stem_0_gap.wav'),
   stem_1: require('../../assets/voices/stem_1_eul.wav'),
-  stem_2: require('../../assets/voices/stem_2_byeong.mp3'),
-  stem_3: require('../../assets/voices/stem_3_jeong.mp3'),
-  stem_4: require('../../assets/voices/stem_4_mu.mp3'),
-  stem_5: require('../../assets/voices/stem_5_gi.mp3'),
-  stem_6: require('../../assets/voices/stem_6_gyeong.mp3'),
-  stem_7: require('../../assets/voices/stem_7_sin.mp3'),
-  stem_8: require('../../assets/voices/stem_8_im.mp3'),
-  stem_9: require('../../assets/voices/stem_9_gye.mp3'),
-  react_0: require('../../assets/voices/react_0.mp3'),
-  react_1: require('../../assets/voices/react_1.mp3'),
-  react_2: require('../../assets/voices/react_2.mp3'),
+  stem_2: require('../../assets/voices/stem_2_byeong.wav'),
+  stem_3: require('../../assets/voices/stem_3_jeong.wav'),
+  stem_4: require('../../assets/voices/stem_4_mu.wav'),
+  stem_5: require('../../assets/voices/stem_5_gi.wav'),
+  stem_6: require('../../assets/voices/stem_6_gyeong.wav'),
+  stem_7: require('../../assets/voices/stem_7_sin.wav'),
+  stem_8: require('../../assets/voices/stem_8_im.wav'),
+  stem_9: require('../../assets/voices/stem_9_gye.wav'),
+  react_0: require('../../assets/voices/react_0.wav'),
+  react_1: require('../../assets/voices/react_1.wav'),
+  react_2: require('../../assets/voices/react_2.wav'),
 };
 
 let activePlayer: AudioPlayer | null = null;
@@ -221,8 +221,30 @@ function wrapPcm24kMonoToWavBytes(pcmBytes: Uint8Array): Uint8Array {
   return wav;
 }
 
+const GEMINI_CHARON_TTS_MODELS = [
+  'gemini-3.8-flash-tts',
+  'gemini-3.8-flash-lite-tts',
+  'gemini-3.1-flash-tts-preview',
+  'gemini-2.5-flash-preview-tts',
+  'gemini-2.5-pro-preview-tts',
+];
+
+function ensureWavBytes(rawBytes: Uint8Array): Uint8Array {
+  // 이미 RIFF....WAVE 헤더가 포함된 응답(gemini-3.8-flash-tts 등)은 그대로 사용
+  if (
+    rawBytes.length > 44 &&
+    rawBytes[0] === 0x52 &&
+    rawBytes[1] === 0x49 &&
+    rawBytes[2] === 0x46 &&
+    rawBytes[3] === 0x46
+  ) {
+    return rawBytes;
+  }
+  return wrapPcm24kMonoToWavBytes(rawBytes);
+}
+
 /**
- * 실시간 Gemini 2.5 Neural TTS ('Charon' 중후한 남성 박수무당 성우 보이스) 호출
+ * 실시간 Gemini Neural TTS ('Charon' 단일 중후한 남성 박수무당 성우 보이스) 호출
  */
 async function tryLiveGeminiMaleShamanTts(
   cleanText: string,
@@ -241,115 +263,62 @@ async function tryLiveGeminiMaleShamanTts(
     '낮고 중후하며 서늘하고 날카로운 카리스마를 지닌 한국 남자 박수무당 성우 연기로, 기계음 없이 실제 신당에서 말하듯 다음 대사만 읽어라:\n' +
     sliced;
 
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(
-        key
-      )}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            responseModalities: ['AUDIO'],
-            speechConfig: {
-              voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } },
+  for (const modelName of GEMINI_CHARON_TTS_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
+          key
+        )}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              responseModalities: ['AUDIO'],
+              speechConfig: {
+                voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Charon' } },
+              },
             },
+          }),
+        }
+      );
+
+      if (!res.ok) continue;
+      const json = await res.json();
+      const b64 = json?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      if (!b64) continue;
+
+      const wavBytes = ensureWavBytes(base64ToUint8Array(b64));
+
+      if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+        const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+        const blobUrl = URL.createObjectURL(blob);
+        return await playAudioSource(blobUrl, {
+          onStart: callbacks?.onStart,
+          onDone: () => {
+            URL.revokeObjectURL(blobUrl);
+            callbacks?.onDone?.();
           },
-        }),
+        });
+      } else {
+        const { File: ExpoFile, Paths } = await import('expo-file-system');
+        const tmpFile = new ExpoFile(Paths.cache, `hyunmuk_tts_${Date.now()}.wav`);
+        tmpFile.write(wavBytes);
+        return await playAudioSource(tmpFile.uri, callbacks);
       }
-    );
-
-    if (!res.ok) return false;
-    const json = await res.json();
-    const b64 = json?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-    if (!b64) return false;
-
-    const wavBytes = wrapPcm24kMonoToWavBytes(base64ToUint8Array(b64));
-
-    if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-      const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
-      const blobUrl = URL.createObjectURL(blob);
-      return await playAudioSource(blobUrl, {
-        onStart: callbacks?.onStart,
-        onDone: () => {
-          URL.revokeObjectURL(blobUrl);
-          callbacks?.onDone?.();
-        },
-      });
-    } else {
-      const { File: ExpoFile, Paths } = await import('expo-file-system');
-      const tmpFile = new ExpoFile(Paths.cache, `hyunmuk_tts_${Date.now()}.wav`);
-      tmpFile.write(wavBytes);
-      return await playAudioSource(tmpFile.uri, callbacks);
+    } catch {
+      // 다음 TTS 모델로 폴백
     }
-  } catch {
-    return false;
   }
+  return false;
 }
 
 /**
- * 기기에 '검증된 한국어 남성 신경망 음성(InJoon, Hyunsu, ko-kr-x-koc, ko-kr-x-kod)'이 있을 때만 재생
- * 여성 음성(Heami, SunHi, ism, kob)은 절대 선택하지 않음!
- */
-async function tryVerifiedMaleSystemVoiceOnly(
-  cleanText: string,
-  callbacks?: { onStart?: () => void; onDone?: () => void }
-): Promise<boolean> {
-  try {
-    const voices = await Speech.getAvailableVoicesAsync();
-    const koVoices = voices.filter((v) =>
-      (v.language || '').toLowerCase().startsWith('ko')
-    );
-
-    const malePatterns = /injoon|hyunsu|bongjin|gookmin|x-koc|x-kod|smg01|male/i;
-    const femaleBlockPatterns = /heami|sunhi|x-ism|x-kob|yuna|sora|female|woman/i;
-
-    const verifiedMale = koVoices.find(
-      (v) =>
-        malePatterns.test(`${v.identifier} ${v.name}`) &&
-        !femaleBlockPatterns.test(`${v.identifier} ${v.name}`)
-    );
-
-    if (!verifiedMale) {
-      return false; // 남성 음성이 없으면 여성 기계음(Heami 등)이 절대 나오지 않도록 차단!
-    }
-
-    const spokenSlice = trimToSentenceBoundary(cleanText, 550);
-
-    return await new Promise((resolve) => {
-      Speech.speak(spokenSlice, {
-        language: 'ko-KR',
-        voice: verifiedMale.identifier,
-        pitch: 0.72,
-        rate: 1.04,
-        onStart: () => callbacks?.onStart?.(),
-        onDone: () => {
-          callbacks?.onDone?.();
-          resolve(true);
-        },
-        onStopped: () => {
-          callbacks?.onDone?.();
-          resolve(true);
-        },
-        onError: () => {
-          callbacks?.onDone?.();
-          resolve(false);
-        },
-      });
-    });
-  } catch {
-    return false;
-  }
-}
-
-/**
- * 현묵 박수무당 음성 발화 통합 함수 (여성 기계음 원천 차단 보장!)
- * 1순위: 사전 녹음된 스튜디오 남성 박수무당 성우 파일 (0ms 즉시 재생)
- * 2순위: 실시간 Gemini 'Charon' 남성 박수무당 신경망 성우 합성
- * 3순위: 기기 내 검증된 남성 신경망 보이스 (InJoon / Hyunsu / Android Google Male koc·kod)
- * 4순위: 남성 OS 보이스가 없는 PC 브라우저(Heami만 있는 환경)에서는 내장된 중저음 박수무당 추임새 성우 클립 재생
+ * 현묵 박수무당 음성 발화 통합 함수 (단일 'Charon' 성우 보이스 100% 통일! 기기 OS 기계음 원천 배제!)
+ * 1순위: 사전 녹음된 'Charon' 남성 박수무당 성우 파일 21종 (0ms 즉시 재생)
+ * 2순위: 실시간 Gemini 'Charon' 남성 박수무당 신경망 성우 합성 (5개 TTS 모델 자동 로테이션)
+ * 3순위: API 키가 없는 공개 웹 환경의 후속 질문 시에도 다른 목소리(OS TTS)로 바뀌지 않도록 동일 'Charon' 성우 공수 클립 재생
  */
 export async function speakHyunmukLine(
   text: string,
@@ -362,7 +331,7 @@ export async function speakHyunmukLine(
 ): Promise<void> {
   await stopHyunmukSpeech();
 
-  // 1순위: 매칭되는 스튜디오 녹음 클립이 있으면 즉시 재생 (웹·모바일 100% 남성 박수무당 성우!)
+  // 1순위: 매칭되는 스튜디오 'Charon' 성우 클립이 있으면 즉시 재생
   if (options?.clipId && BUNDLED_VOICE_CLIPS[options.clipId]) {
     const played = await playAudioSource(BUNDLED_VOICE_CLIPS[options.clipId], {
       onStart: options.onStart,
@@ -377,21 +346,14 @@ export async function speakHyunmukLine(
     return;
   }
 
-  // 2순위: 실시간 Gemini 2.5 'Charon' 남성 성우 보이스 합성
+  // 2순위: 실시간 Gemini 'Charon' 남성 성우 보이스 합성
   const liveOk = await tryLiveGeminiMaleShamanTts(clean, options?.directGeminiKey ?? null, {
     onStart: options?.onStart,
     onDone: options?.onDone,
   });
   if (liveOk) return;
 
-  // 3순위: 검증된 한국어 남성 신경망 음성(Edge InJoon / Android Google Male 등)만 허용
-  const sysMaleOk = await tryVerifiedMaleSystemVoiceOnly(clean, {
-    onStart: options?.onStart,
-    onDone: options?.onDone,
-  });
-  if (sysMaleOk) return;
-
-  // 4순위: 여성 기계음(Heami)밖에 없는 PC Chrome 등에서는 내장된 중저음 박수무당 성우 공수 클립 재생!
+  // 3순위: 절대 다른 성우나 기기 기계음으로 바뀌지 않도록 동일 'Charon' 성우 추임새 공수 클립 재생!
   const reactClips: ShamanVoiceClipId[] = ['react_0', 'react_1', 'react_2'];
   const fallbackClip = reactClips[reactRotateCounter % reactClips.length];
   reactRotateCounter += 1;

@@ -33,6 +33,8 @@ interface Props {
   onOpenManualModal: () => void;
   onResetSession: () => void;
   compactMode?: boolean;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 const MOOD_IMAGES: Record<HyunmukMood, ReturnType<typeof require>> = {
@@ -61,6 +63,8 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   onOpenManualModal,
   onResetSession,
   compactMode = false,
+  collapsed = false,
+  onToggleCollapse,
 }) => {
   const [floatAnim] = useState(() => new Animated.Value(0));
   const [ringRotate] = useState(() => new Animated.Value(0));
@@ -181,7 +185,86 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   });
 
   const moodMeta = MOOD_LABELS[mood];
-  const stageMinHeight = compactMode ? 228 : 292;
+  const stageMinHeight = compactMode ? 220 : 284;
+
+  // 접힘 모드: 사주 풀이 스크롤 시 화면을 가리지 않도록 1줄 슬림 미니 바로 축소
+  if (collapsed) {
+    return (
+      <View
+        style={[
+          styles.collapsedBar,
+          mood === 'roast' && styles.collapsedBarRoast,
+        ]}
+      >
+        <TouchableOpacity
+          style={styles.collapsedLeft}
+          onPress={onToggleCollapse}
+          activeOpacity={0.8}
+        >
+          <Image
+            source={MOOD_IMAGES[mood]}
+            style={[
+              styles.collapsedAvatar,
+              { borderColor: moodMeta.color },
+            ]}
+          />
+          <View style={styles.collapsedTextCol}>
+            <View style={styles.collapsedTitleRow}>
+              <Text style={styles.collapsedName}>현묵(玄墨)</Text>
+              {isSpeaking && (
+                <View style={styles.miniEqWrap}>
+                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave1 }] }]} />
+                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave2 }] }]} />
+                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave3 }] }]} />
+                </View>
+              )}
+            </View>
+            <Text style={styles.collapsedSub} numberOfLines={1}>
+              {statusBadgeText}
+            </Text>
+          </View>
+        </TouchableOpacity>
+
+        <View style={styles.collapsedBtnRow}>
+          <TouchableOpacity
+            style={[styles.miniHudBtn, voiceEnabled && styles.hudBtnVoiceOn]}
+            onPress={onToggleVoice}
+            activeOpacity={0.8}
+          >
+            <Text style={[styles.miniHudBtnText, voiceEnabled && { color: '#F3CF7A' }]}>
+              {voiceEnabled ? '🔊' : '🔇'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.miniHudBtn}
+            onPress={onOpenManualModal}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.miniHudBtnText}>📋</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.miniHudBtn}
+            onPress={onResetSession}
+            activeOpacity={0.8}
+          >
+            <Text style={styles.miniHudBtnText}>🔄</Text>
+          </TouchableOpacity>
+
+          {onToggleCollapse && (
+            <TouchableOpacity
+              style={styles.expandBtn}
+              onPress={onToggleCollapse}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.expandBtnText}>▼ 현묵 펼치기</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <Animated.View
@@ -211,7 +294,7 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               activeOpacity={0.8}
             >
               <Text style={[styles.hudBtnText, voiceEnabled && { color: '#F3CF7A' }]}>
-                {voiceEnabled ? '🔊 음성ON' : '🔇 음성OFF'}
+                {voiceEnabled ? '🔊 음성ON' : '🔇 OFF'}
               </Text>
             </TouchableOpacity>
 
@@ -220,7 +303,7 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               onPress={onOpenManualModal}
               activeOpacity={0.8}
             >
-              <Text style={styles.hudBtnText}>📋 수동입력</Text>
+              <Text style={styles.hudBtnText}>📋 수동</Text>
             </TouchableOpacity>
 
             <TouchableOpacity
@@ -228,8 +311,18 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               onPress={onResetSession}
               activeOpacity={0.8}
             >
-              <Text style={styles.hudBtnText}>🔄 처음부터</Text>
+              <Text style={styles.hudBtnText}>🔄 리셋</Text>
             </TouchableOpacity>
+
+            {onToggleCollapse && (
+              <TouchableOpacity
+                style={styles.foldBtn}
+                onPress={onToggleCollapse}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.foldBtnText}>▲ 접기</Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
 
@@ -312,6 +405,110 @@ export const AnimeDialogueStage: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
+  collapsedBar: {
+    width: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#0D101B',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.45)',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    gap: 8,
+  },
+  collapsedBarRoast: {
+    borderColor: 'rgba(255, 51, 88, 0.7)',
+  },
+  collapsedLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    minWidth: 0,
+  },
+  collapsedAvatar: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1.5,
+    backgroundColor: '#0A0B12',
+  },
+  collapsedTextCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  collapsedTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  collapsedName: {
+    color: '#F3CF7A',
+    fontSize: 12,
+    fontWeight: '900',
+  },
+  miniEqWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+  },
+  miniEqBar: {
+    width: 2.5,
+    height: 10,
+    backgroundColor: '#F3CF7A',
+    borderRadius: 2,
+  },
+  collapsedSub: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  collapsedBtnRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  miniHudBtn: {
+    backgroundColor: '#141829',
+    borderRadius: 8,
+    paddingHorizontal: 7,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#2E344E',
+  },
+  miniHudBtnText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  expandBtn: {
+    backgroundColor: '#241B10',
+    borderRadius: 8,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+  },
+  expandBtnText: {
+    color: '#F3CF7A',
+    fontSize: 11,
+    fontWeight: '900',
+  },
+  foldBtn: {
+    backgroundColor: 'rgba(36, 27, 16, 0.92)',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+  },
+  foldBtnText: {
+    color: '#F3CF7A',
+    fontSize: 11,
+    fontWeight: '900',
+  },
   stageContainer: {
     width: '100%',
     borderRadius: 20,
