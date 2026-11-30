@@ -21,6 +21,11 @@ export type ShamanVoiceClipId =
   | 'stem_7'
   | 'stem_8'
   | 'stem_9'
+  | 'topic_weakness'
+  | 'topic_love'
+  | 'topic_wealth'
+  | 'topic_daeun'
+  | 'topic_health'
   | 'react_0'
   | 'react_1'
   | 'react_2';
@@ -44,6 +49,11 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   stem_7: require('../../assets/voices/stem_7_sin.wav'),
   stem_8: require('../../assets/voices/stem_8_im.wav'),
   stem_9: require('../../assets/voices/stem_9_gye.wav'),
+  topic_weakness: require('../../assets/voices/topic_weakness.wav'),
+  topic_love: require('../../assets/voices/topic_love.wav'),
+  topic_wealth: require('../../assets/voices/topic_wealth.wav'),
+  topic_daeun: require('../../assets/voices/topic_daeun.wav'),
+  topic_health: require('../../assets/voices/topic_health.wav'),
   react_0: require('../../assets/voices/react_0.wav'),
   react_1: require('../../assets/voices/react_1.wav'),
   react_2: require('../../assets/voices/react_2.wav'),
@@ -419,8 +429,33 @@ async function playWavBytes(
 }
 
 /**
- * 실시간 Gemini Neural TTS ('Charon' 단일 중후한 남성 박수무당 성우 보이스)
- * 첫 문장을 2~3초 만에 먼저 합성해 즉시 재생하고, 재생하는 동안 뒷문장을 백그라운드 프리페치하여 대기 시간을 대폭 단축!
+ * 후속 질문 키워드에 맞춰 앱 내장(과금 0원 · 0ms 즉시 재생) 박수무당 성우 음원을 자동 매칭
+ */
+export function pickFollowupShamanClip(contextText: string): ShamanVoiceClipId {
+  const t = contextText || '';
+  if (/연애|결혼|남자|여자|이성|배우자|궁합|이별|썸|사랑|애인/.test(t)) {
+    return 'topic_love';
+  }
+  if (/돈|재물|부자|이직|취업|사업|직장|승진|투자|주식|코인|연봉|금전/.test(t)) {
+    return 'topic_wealth';
+  }
+  if (/대운|전성기|언제|올해|내년|운세|세운|말년|시기|타이밍/.test(t)) {
+    return 'topic_daeun';
+  }
+  if (/성격|약점|단점|멘탈|고집|문제|패줘|팩폭/.test(t)) {
+    return 'topic_weakness';
+  }
+  if (/건강|몸|부모|가족|자식|친구|사람|인간관계/.test(t)) {
+    return 'topic_health';
+  }
+  const reactClips: ShamanVoiceClipId[] = ['react_0', 'react_1', 'react_2'];
+  const picked = reactClips[reactRotateCounter % reactClips.length];
+  reactRotateCounter += 1;
+  return picked;
+}
+
+/**
+ * 사용자가 본인 개인 Gemini 키(BYOK)를 직접 입력한 경우에만 실시간 TTS 호출 (개발자 키 절대 미사용 · 개발자 과금 0원 보장)
  */
 async function tryLiveGeminiMaleShamanTts(
   cleanText: string,
@@ -429,11 +464,7 @@ async function tryLiveGeminiMaleShamanTts(
   signal: AbortSignal,
   callbacks?: { onLoading?: () => void; onStart?: () => void; onDone?: () => void }
 ): Promise<boolean> {
-  const key = (
-    directGeminiKey ||
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-    ''
-  ).trim();
+  const key = (directGeminiKey || '').trim();
   if (!key || signal.aborted || seq !== currentSpeechSeq) return false;
 
   callbacks?.onLoading?.();
@@ -548,11 +579,9 @@ export async function speakHyunmukLine(
   );
   if (liveOk || mySeq !== currentSpeechSeq) return;
 
-  // 3순위: API 키가 없는 공개 웹 환경의 후속 질문 시에도 동일 'Charon' 성우 공수 클립 즉시 재생
-  const reactClips: ShamanVoiceClipId[] = ['react_0', 'react_1', 'react_2'];
-  const fallbackClip = reactClips[reactRotateCounter % reactClips.length];
-  reactRotateCounter += 1;
-  await playAudioSource(BUNDLED_VOICE_CLIPS[fallbackClip], mySeq, {
+  // 기본(과금 0원 · 대기 0초): 질문 주제에 맞춘 내장 스튜디오 'Charon' 박수무당 성우 클립 즉시 재생
+  const matchedClip = pickFollowupShamanClip(clean);
+  await playAudioSource(BUNDLED_VOICE_CLIPS[matchedClip], mySeq, {
     onStart: () => {
       if (mySeq === currentSpeechSeq) options?.onStart?.();
     },
@@ -641,20 +670,16 @@ export function startWebSpeechRecognition(handlers: {
 }
 
 /**
- * 안드로이드 네이티브 녹음 파일(.m4a)을 Gemini 3 Flash 멀티모달 오디오 인식으로 한국어 텍스트 변환
+ * 사용자가 본인 개인 Gemini 키(BYOK)를 직접 입력한 경우에만 녹음 파일 변환 (개발자 키 내장 없음 · 과금 0원 보장)
  */
 export async function transcribeNativeAudioUri(
   fileUri: string,
   directGeminiKey: string | null
 ): Promise<string> {
-  const activeKey = (
-    directGeminiKey ||
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-    ''
-  ).trim();
+  const activeKey = (directGeminiKey || '').trim();
 
   if (!activeKey) {
-    throw new Error('음성 인식을 위한 AI 키가 설정되지 않았습니다.');
+    throw new Error('키보드 상단 마이크(🎤) 버튼을 누르면 무료 음성 입력이 가능합니다.');
   }
 
   const { File: ExpoFile } = await import('expo-file-system');

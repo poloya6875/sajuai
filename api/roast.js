@@ -8,6 +8,7 @@ const CORS_HEADERS = {
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
+// 개발자 유료 API 과금 0원 철통 보장을 위해 유료 키를 일절 사용하지 않고 무료 공개 엔드포인트로만 중계합니다.
 export default async function handler(req) {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS });
@@ -20,80 +21,29 @@ export default async function handler(req) {
     });
   }
 
-  const geminiKey = process.env.GEMINI_API_KEY;
-  if (!geminiKey) {
-    return new Response(
-      JSON.stringify({ error: 'Server GEMINI_API_KEY is not configured' }),
-      {
-        status: 501,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-      }
-    );
-  }
-
   try {
-    const { systemPrompt, userPrompt, stream = true } = await req.json();
-    const payload = {
-      systemInstruction: { parts: [{ text: systemPrompt || '' }] },
-      contents: [{ role: 'user', parts: [{ text: userPrompt || '' }] }],
-      generationConfig: { temperature: 0.72 },
-    };
+    const { systemPrompt, userPrompt } = await req.json();
+    const upstream = await fetch('https://text.pollinations.ai/openai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'openai-fast',
+        temperature: 0.7,
+        messages: [
+          { role: 'system', content: systemPrompt || '' },
+          { role: 'user', content: userPrompt || '' },
+        ],
+      }),
+    });
 
-    const models = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
-
-    for (const modelName of models) {
-      if (stream) {
-        const sseUrl =
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:streamGenerateContent` +
-          `?alt=sse&key=${encodeURIComponent(geminiKey)}`;
-
-        const upstream = await fetch(sseUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if (upstream.ok && upstream.body) {
-          return new Response(upstream.body, {
-            status: 200,
-            headers: {
-              ...CORS_HEADERS,
-              'Content-Type': 'text/event-stream; charset=utf-8',
-              'Cache-Control': 'no-cache, no-transform',
-            },
-          });
-        }
-      } else {
-        const stdUrl =
-          `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent` +
-          `?key=${encodeURIComponent(geminiKey)}`;
-
-        const upstream = await fetch(stdUrl, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-
-        if (upstream.ok) {
-          const data = await upstream.json();
-          return new Response(JSON.stringify(data), {
-            status: 200,
-            headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
-          });
-        }
-      }
-    }
-
-    return new Response(
-      JSON.stringify({ error: 'All upstream Gemini models returned busy/quota error' }),
-      {
-        status: 503,
-        headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },
-      }
-    );
+    const data = await upstream.text();
+    return new Response(data, {
+      status: upstream.status,
+      headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8' },
+    });
   } catch (err) {
     return new Response(
-      JSON.stringify({ error: err instanceof Error ? err.message : 'Internal proxy error' }),
+      JSON.stringify({ error: err instanceof Error ? err.message : 'Relay error' }),
       {
         status: 500,
         headers: { ...CORS_HEADERS, 'Content-Type': 'application/json' },

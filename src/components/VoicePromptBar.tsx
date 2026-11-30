@@ -149,6 +149,7 @@ export const VoicePromptBar: React.FC<Props> = ({
   const [isNativeRecording, setIsNativeRecording] = useState(false);
   const [voiceHint, setVoiceHint] = useState<string | null>(null);
   const webSpeechRef = useRef<WebSpeechSession | null>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput> | null>(null);
   const [webPulseAnim] = useState(() => new Animated.Value(1));
 
   const isRecordingActive = isWebListening || isNativeRecording;
@@ -277,7 +278,7 @@ export const VoicePromptBar: React.FC<Props> = ({
               <Text style={styles.micIconText}>{isWebListening ? '⏹️' : '🎙️'}</Text>
             </TouchableOpacity>
           </Animated.View>
-        ) : (
+        ) : (directGeminiKey || '').trim() ? (
           <NativeMicButton
             disabled={disabled}
             directGeminiKey={directGeminiKey}
@@ -285,9 +286,24 @@ export const VoicePromptBar: React.FC<Props> = ({
             onHint={showTempHint}
             onTranscript={(text) => onSendPrompt(text, true)}
           />
+        ) : (
+          <TouchableOpacity
+            style={styles.micBtn}
+            disabled={disabled}
+            activeOpacity={0.85}
+            onPress={async () => {
+              triggerHaptic();
+              await stopHyunmukSpeech();
+              inputRef.current?.focus();
+              showTempHint('🎙️ 올라온 키보드 상단의 마이크(🎤) 버튼을 누르면 기기 무료 음성인식으로 바로 말할 수 있습니다!');
+            }}
+          >
+            <Text style={styles.micIconText}>🎙️</Text>
+          </TouchableOpacity>
         )}
 
         <TextInput
+          ref={inputRef}
           style={styles.promptInput}
           placeholder={isRecordingActive ? '지금 말씀하세요...' : placeholder}
           placeholderTextColor="#64748B"

@@ -14,9 +14,6 @@ const STORAGE_KEYS = {
   DIRECT_GEMINI_KEY: '@sajuai_direct_gemini_key',
 };
 
-// 서버 프록시 주소 (비공개 API 키는 서버 환경변수 GEMINI_API_KEY에만 보관, 클라이언트 번들에는 키 미포함)
-const PROXY_ENDPOINT = process.env.EXPO_PUBLIC_ROAST_PROXY_URL || '/api/roast';
-
 export const FREE_INSTANT_MODEL_ID = 'free/instant-auto';
 
 export interface AiModelOption {
@@ -287,51 +284,7 @@ async function readGeminiSseStream(
 }
 
 /**
- * 1순위: 서버리스 보안 프록시 (/api/roast — 서버 환경변수 GEMINI_API_KEY로 Gemini 3 Flash 호출)
- */
-async function tryServerGeminiProxy(
-  systemPrompt: string,
-  userPrompt: string,
-  onStreamUpdate?: (partialText: string) => void
-): Promise<string> {
-  const canUseRelative =
-    Platform.OS === 'web' &&
-    typeof window !== 'undefined' &&
-    !window.location.hostname.endsWith('github.io');
-
-  const isAbsoluteProxy = PROXY_ENDPOINT.startsWith('https://');
-  if (!canUseRelative && !isAbsoluteProxy) {
-    throw new Error('No server proxy configured on static github.io host');
-  }
-
-  const useStream = Platform.OS === 'web' && typeof ReadableStream !== 'undefined';
-  const res = await fetch(PROXY_ENDPOINT, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ systemPrompt, userPrompt, stream: useStream }),
-  });
-
-  if (!res.ok) {
-    throw new Error(`Proxy status ${res.status}`);
-  }
-
-  if (useStream) {
-    return await readGeminiSseStream(res, onStreamUpdate);
-  }
-
-  const json = await res.json();
-  const text = json?.candidates?.[0]?.content?.parts
-    ?.filter((p: { thought?: boolean }) => !p?.thought)
-    ?.map((p: { text?: string }) => p.text || '')
-    .join('');
-
-  if (!text) throw new Error('Empty proxy JSON');
-  if (onStreamUpdate) onStreamUpdate(text);
-  return text;
-}
-
-/**
- * 사용자가 본인 기기(고급 설정)에 직접 저장한 Gemini 키로 호출 (Gemini 3 Flash -> 3.1 Flash Lite)
+ * 사용자가 본인 기기(고급 설정)에 직접 저장한 개인 Gemini 키(BYOK)로만 호출 (개발자 키 절대 미사용 · 과금 0원 보장)
  */
 async function callDirectGeminiWithFallback(
   geminiKey: string,
@@ -521,32 +474,24 @@ export async function generateHardRoastAnalysis(params: {
     return content;
   }
 
-  // 기기 직접 입력 키 또는 로컬 APK 빌드 시 주입된 Gemini 키 우선 사용
-  const activeLocalGeminiKey = (
-    directGeminiKey ||
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-    ''
-  ).trim();
+  // 2) 사용자가 본인 개인 Gemini 키(BYOK)를 직접 입력한 경우에만 해당 사용자 키로 호출 (개발자 키 내장 없음!)
+  const userOwnGeminiKey = (directGeminiKey || '').trim();
 
-  if (activeLocalGeminiKey) {
+  if (userOwnGeminiKey) {
     try {
       return await callDirectGeminiWithFallback(
-        activeLocalGeminiKey,
+        userOwnGeminiKey,
         systemPrompt,
         userPrompt,
         onStreamUpdate
       );
     } catch (err) {
-      console.warn('[Gemini Direct Fallback] 전환:', err);
+      console.warn('[User BYOK Gemini Fallback] 무료 공용 엔진으로 자동 전환:', err);
     }
   }
 
-  // 서버리스 보안 프록시 (/api/roast) 시도 후 실패 시 무인증 백업 엔진 자동 전환
-  try {
-    return await tryServerGeminiProxy(systemPrompt, userPrompt, onStreamUpdate);
-  } catch {
-    return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
-  }
+  // 3) 기본 동작 (개발자 과금 0원 100% 보장): 무인증 무료 추론 엔드포인트 호출
+  return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
 }
 
 /**

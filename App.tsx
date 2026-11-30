@@ -43,6 +43,7 @@ import {
   signInWithOpenRouterOAuth,
 } from './src/services/aiService';
 import {
+  pickFollowupShamanClip,
   ShamanVoiceClipId,
   speakHyunmukLine,
   stopHyunmukSpeech,
@@ -439,9 +440,15 @@ export default function App() {
         },
       });
 
+      const followupClip = (directGeminiKey || '').trim()
+        ? undefined
+        : pickFollowupShamanClip(`${userText} ${finalReply}`);
+
       setMessages((prev) =>
         prev.map((item) =>
-          item.id === replyMsgId ? { ...item, text: finalReply, mood: 'roast' } : item
+          item.id === replyMsgId
+            ? { ...item, text: finalReply, clipId: followupClip, mood: 'roast' }
+            : item
         )
       );
       setMood('roast');
@@ -449,7 +456,7 @@ export default function App() {
       setShakeTrigger((n) => n + 1);
 
       if (voiceEnabled) {
-        triggerVoiceForMessage(replyMsgId, finalReply);
+        triggerVoiceForMessage(replyMsgId, finalReply, followupClip);
       }
       scrollToBottom();
     } catch (e: unknown) {
