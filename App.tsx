@@ -149,7 +149,10 @@ export default function App() {
 
   // 음성(TTS) 및 AI 상태
   const [voiceEnabled, setVoiceEnabled] = useState<boolean>(true);
-  const [isSpeaking, setIsSpeaking] = useState<boolean>(false);
+  const [voicePhase, setVoicePhase] = useState<'idle' | 'loading' | 'playing'>('idle');
+  const [activeVoiceMsgId, setActiveVoiceMsgId] = useState<string | null>(null);
+  const isSpeaking = voicePhase === 'playing';
+  const isPreparingVoice = voicePhase === 'loading';
   const [openRouterToken, setOpenRouterToken] = useState<string | null>(null);
   const [directGeminiKey, setDirectGeminiKey] = useState<string | null>(null);
   const [selectedModel, setSelectedModel] = useState<string>(FREE_INSTANT_MODEL_ID);
@@ -176,10 +179,18 @@ export default function App() {
         }
 
         if (voiceOn && Platform.OS !== 'web') {
+          setActiveVoiceMsgId('opening-1');
+          setVoicePhase('playing');
           void speakHyunmukLine(OPENING_LINE, {
             clipId: 'opening',
-            onStart: () => setIsSpeaking(true),
-            onDone: () => setIsSpeaking(false),
+            onStart: () => {
+              setActiveVoiceMsgId('opening-1');
+              setVoicePhase('playing');
+            },
+            onDone: () => {
+              setActiveVoiceMsgId((cur) => (cur === 'opening-1' ? null : cur));
+              setVoicePhase('idle');
+            },
           });
         }
       } catch (err) {
@@ -195,6 +206,37 @@ export default function App() {
     setTimeout(() => {
       scrollRef.current?.scrollToEnd({ animated: true });
     }, 120);
+  };
+
+  const stopAllVoice = async () => {
+    setVoicePhase('idle');
+    setActiveVoiceMsgId(null);
+    await stopHyunmukSpeech();
+  };
+
+  const triggerVoiceForMessage = (
+    msgId: string,
+    text: string,
+    clipId?: ShamanVoiceClipId
+  ) => {
+    setActiveVoiceMsgId(msgId);
+    setVoicePhase(clipId ? 'playing' : 'loading');
+    void speakHyunmukLine(text, {
+      clipId,
+      directGeminiKey,
+      onLoading: () => {
+        setActiveVoiceMsgId(msgId);
+        setVoicePhase('loading');
+      },
+      onStart: () => {
+        setActiveVoiceMsgId(msgId);
+        setVoicePhase('playing');
+      },
+      onDone: () => {
+        setActiveVoiceMsgId((cur) => (cur === msgId ? null : cur));
+        setVoicePhase('idle');
+      },
+    });
   };
 
   const sayAsHyunmuk = (
@@ -227,12 +269,7 @@ export default function App() {
     }
 
     if (voiceEnabled && options?.speakNow !== false) {
-      void speakHyunmukLine(text, {
-        clipId: options?.clipId,
-        directGeminiKey,
-        onStart: () => setIsSpeaking(true),
-        onDone: () => setIsSpeaking(false),
-      });
+      triggerVoiceForMessage(newMsg.id, text, options?.clipId);
     }
     scrollToBottom();
   };
@@ -302,8 +339,7 @@ export default function App() {
   };
 
   const handleResetSession = () => {
-    void stopHyunmukSpeech();
-    setIsSpeaking(false);
+    void stopAllVoice();
     setDraft({});
     setPacket(null);
     setStageCollapsed(false);
@@ -313,9 +349,10 @@ export default function App() {
     setQuickChips(STARTER_CHIPS);
     const resetLine =
       '좋다, 신당 판을 새로 깔았다. 새로 점지해 볼 사람의 생년월일시와 태어난 고을, 남녀 구분을 숨김없이 고해 봐라!';
+    const resetId = `reset-${Date.now()}`;
     setMessages([
       {
-        id: `reset-${Date.now()}`,
+        id: resetId,
         sender: 'hyunmuk',
         text: resetLine,
         clipId: 'reset',
@@ -324,16 +361,14 @@ export default function App() {
     ]);
     setSpotlightLine(`“${resetLine}”`);
     if (voiceEnabled) {
-      void speakHyunmukLine(resetLine, {
-        clipId: 'reset',
-        directGeminiKey,
-        onStart: () => setIsSpeaking(true),
-        onDone: () => setIsSpeaking(false),
-      });
+      triggerVoiceForMessage(resetId, resetLine, 'reset');
     }
   };
 
   const handleUserPrompt = async (userText: string, fromVoice = false) => {
+    // 새 질문을 보내는 즉시 기존 재생/대기 중인 음성을 깔끔히 종료
+    void stopAllVoice();
+
     const userMsg: DialogueMessage = {
       id: `usr-${Date.now()}`,
       sender: 'user',
@@ -414,11 +449,7 @@ export default function App() {
       setShakeTrigger((n) => n + 1);
 
       if (voiceEnabled) {
-        void speakHyunmukLine(finalReply, {
-          directGeminiKey,
-          onStart: () => setIsSpeaking(true),
-          onDone: () => setIsSpeaking(false),
-        });
+        triggerVoiceForMessage(replyMsgId, finalReply);
       }
       scrollToBottom();
     } catch (e: unknown) {
@@ -434,8 +465,7 @@ export default function App() {
     setVoiceEnabled(next);
     await AsyncStorage.setItem(VOICE_PREF_KEY, String(next));
     if (!next) {
-      await stopHyunmukSpeech();
-      setIsSpeaking(false);
+      await stopAllVoice();
     }
   };
 
@@ -456,6 +486,7 @@ export default function App() {
             <AnimeDialogueStage
               mood={mood}
               isSpeaking={isSpeaking}
+              isPreparingVoice={isPreparingVoice}
               isAnalyzing={isAnalyzing || isChatReplying}
               voiceEnabled={voiceEnabled}
               statusBadgeText={statusBadgeText}
@@ -508,19 +539,48 @@ export default function App() {
                       <View style={styles.masterBubble}>
                         <View style={styles.masterBubbleTop}>
                           <Text style={styles.masterName}>박수무당 현묵(玄墨)</Text>
-                          <TouchableOpacity
-                            style={styles.replayVoiceBtn}
-                            onPress={() =>
-                              speakHyunmukLine(msg.text, {
-                                clipId: msg.clipId,
-                                directGeminiKey,
-                                onStart: () => setIsSpeaking(true),
-                                onDone: () => setIsSpeaking(false),
-                              })
-                            }
-                          >
-                            <Text style={styles.replayVoiceText}>🔊 육성 공수 듣기</Text>
-                          </TouchableOpacity>
+                          {(() => {
+                            const isThisActive =
+                              activeVoiceMsgId === msg.id && voicePhase !== 'idle';
+                            const isThisLoading =
+                              isThisActive && voicePhase === 'loading';
+                            const isThisPlaying =
+                              isThisActive && voicePhase === 'playing';
+                            return (
+                              <TouchableOpacity
+                                style={[
+                                  styles.replayVoiceBtn,
+                                  isThisLoading && styles.replayVoiceBtnLoading,
+                                  isThisPlaying && styles.replayVoiceBtnPlaying,
+                                ]}
+                                onPress={() => {
+                                  if (isThisActive) {
+                                    void stopAllVoice();
+                                  } else {
+                                    triggerVoiceForMessage(
+                                      msg.id,
+                                      msg.text,
+                                      msg.clipId
+                                    );
+                                  }
+                                }}
+                              >
+                                <Text
+                                  style={[
+                                    styles.replayVoiceText,
+                                    isThisLoading && { color: '#FBBF24' },
+                                    isThisPlaying && { color: '#FDA4AF' },
+                                  ]}
+                                >
+                                  {isThisLoading
+                                    ? '⏳ 목소리 조율 중… (취소)'
+                                    : isThisPlaying
+                                      ? '⏹ 육성 멈추기'
+                                      : '🔊 육성 공수 듣기'}
+                                </Text>
+                              </TouchableOpacity>
+                            );
+                          })()}
                         </View>
                         <MarkdownBody content={msg.text} largeText={false} />
                       </View>
@@ -744,11 +804,19 @@ const styles = StyleSheet.create({
   },
   replayVoiceBtn: {
     backgroundColor: '#1E2236',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
     borderRadius: 6,
     borderWidth: 1,
     borderColor: '#363D5E',
+  },
+  replayVoiceBtnLoading: {
+    backgroundColor: '#292011',
+    borderColor: '#F59E0B',
+  },
+  replayVoiceBtnPlaying: {
+    backgroundColor: '#2C111B',
+    borderColor: '#F43F5E',
   },
   replayVoiceText: {
     color: '#CBD5E1',

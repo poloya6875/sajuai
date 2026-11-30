@@ -24,6 +24,7 @@ export type HyunmukMood = 'idle' | 'sigh' | 'analyzing' | 'roast';
 interface Props {
   mood: HyunmukMood;
   isSpeaking: boolean;
+  isPreparingVoice?: boolean;
   isAnalyzing: boolean;
   voiceEnabled: boolean;
   statusBadgeText: string;
@@ -54,6 +55,7 @@ const MOOD_LABELS: Record<HyunmukMood, { text: string; color: string }> = {
 export const AnimeDialogueStage: React.FC<Props> = ({
   mood,
   isSpeaking,
+  isPreparingVoice = false,
   isAnalyzing,
   voiceEnabled,
   statusBadgeText,
@@ -211,6 +213,9 @@ export const AnimeDialogueStage: React.FC<Props> = ({
           <View style={styles.collapsedTextCol}>
             <View style={styles.collapsedTitleRow}>
               <Text style={styles.collapsedName}>현묵(玄墨)</Text>
+              {isPreparingVoice && !isSpeaking && (
+                <Text style={styles.preparingMiniTag}>⏳ 음성 준비중</Text>
+              )}
               {isSpeaking && (
                 <View style={styles.miniEqWrap}>
                   <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave1 }] }]} />
@@ -385,6 +390,12 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               • {moodMeta.text}
             </Text>
 
+            {isPreparingVoice && !isSpeaking && (
+              <View style={styles.equalizerWrap}>
+                <Text style={styles.speakingLabel}>⏳ 음성 조율 중</Text>
+              </View>
+            )}
+
             {isSpeaking && (
               <View style={styles.equalizerWrap}>
                 <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave1 }] }]} />
@@ -448,6 +459,11 @@ const styles = StyleSheet.create({
     color: '#F3CF7A',
     fontSize: 12,
     fontWeight: '900',
+  },
+  preparingMiniTag: {
+    color: '#FBBF24',
+    fontSize: 10.5,
+    fontWeight: '800',
   },
   miniEqWrap: {
     flexDirection: 'row',

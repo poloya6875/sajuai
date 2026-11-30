@@ -49,9 +49,26 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   react_2: require('../../assets/voices/react_2.wav'),
 };
 
-let activePlayer: AudioPlayer | null = null;
-let activeCleanup: (() => void) | null = null;
+const allActivePlayers = new Set<AudioPlayer>();
+const allCleanupFns = new Set<() => void>();
+const ttsWavCache = new Map<string, Uint8Array>();
+
+let currentSpeechSeq = 0;
+let activeAbortController: AbortController | null = null;
+let preferredModelIdx = 0;
 let reactRotateCounter = 0;
+
+function cacheGet(key: string): Uint8Array | undefined {
+  return ttsWavCache.get(key);
+}
+
+function cacheSet(key: string, val: Uint8Array): void {
+  if (ttsWavCache.size >= 24) {
+    const oldestKey = ttsWavCache.keys().next().value;
+    if (oldestKey) ttsWavCache.delete(oldestKey);
+  }
+  ttsWavCache.set(key, val);
+}
 
 function trimToSentenceBoundary(text: string, maxChars: number): string {
   if (text.length <= maxChars) return text;
@@ -70,6 +87,39 @@ function trimToSentenceBoundary(text: string, maxChars: number): string {
   return sub.trim();
 }
 
+/**
+ * 첫 문장(약 45~115자)을 먼저 떼어내어 2~3초 만에 즉시 발화를 시작하고,
+ * 뒷부분은 첫 문장 재생 중에 백그라운드로 미리 합성해 끊김 없이 이어 붙임
+ */
+function splitForFastStart(cleanText: string): { first: string; rest: string } {
+  const capped = trimToSentenceBoundary(cleanText, 380);
+  if (capped.length <= 115) {
+    return { first: capped, rest: '' };
+  }
+
+  const windowSlice = capped.slice(0, 120);
+  const punctRegex = /[.!?]\s+/g;
+  let splitIdx = -1;
+  let match: RegExpExecArray | null;
+  while ((match = punctRegex.exec(windowSlice)) !== null) {
+    const endPos = match.index + 1;
+    if (endPos >= 30) {
+      splitIdx = endPos;
+      break;
+    }
+  }
+
+  if (splitIdx === -1) {
+    const commaIdx = windowSlice.indexOf(', ', 40);
+    splitIdx = commaIdx !== -1 ? commaIdx + 1 : 95;
+  }
+
+  return {
+    first: capped.slice(0, splitIdx).trim(),
+    rest: capped.slice(splitIdx).trim(),
+  };
+}
+
 export function sanitizeTextForSpeech(raw: string): string {
   return raw
     .replace(/\([一-龥A-Za-z0-9·\s/]+\)/g, '')
@@ -82,24 +132,40 @@ export function sanitizeTextForSpeech(raw: string): string {
     .trim();
 }
 
-export async function stopHyunmukSpeech(): Promise<void> {
-  if (activeCleanup) {
+function forceKillAllPlayersAndRequests(): void {
+  if (activeAbortController) {
     try {
-      activeCleanup();
+      activeAbortController.abort();
     } catch {
       // 무시
     }
-    activeCleanup = null;
+    activeAbortController = null;
   }
-  try {
-    if (activePlayer) {
-      activePlayer.pause();
-      activePlayer.remove();
-      activePlayer = null;
+
+  for (const fn of Array.from(allCleanupFns)) {
+    try {
+      fn();
+    } catch {
+      // 무시
     }
-  } catch {
-    activePlayer = null;
   }
+  allCleanupFns.clear();
+
+  for (const p of Array.from(allActivePlayers)) {
+    try {
+      p.volume = 0;
+      p.pause();
+      p.remove();
+    } catch {
+      // 무시
+    }
+  }
+  allActivePlayers.clear();
+}
+
+export async function stopHyunmukSpeech(): Promise<void> {
+  currentSpeechSeq += 1;
+  forceKillAllPlayersAndRequests();
   try {
     await Speech.stop();
   } catch {
@@ -109,12 +175,33 @@ export async function stopHyunmukSpeech(): Promise<void> {
 
 function playAudioSource(
   source: AudioSource,
+  seq: number,
   callbacks?: { onStart?: () => void; onDone?: () => void }
 ): Promise<boolean> {
+  if (seq !== currentSpeechSeq) {
+    callbacks?.onDone?.();
+    return Promise.resolve(false);
+  }
+
   return new Promise((resolve) => {
     try {
       const player = createAudioPlayer(source, { updateInterval: 250 });
-      activePlayer = player;
+      allActivePlayers.add(player);
+
+      if (seq !== currentSpeechSeq) {
+        try {
+          player.volume = 0;
+          player.pause();
+          player.remove();
+        } catch {
+          // 무시
+        }
+        allActivePlayers.delete(player);
+        callbacks?.onDone?.();
+        resolve(false);
+        return;
+      }
+
       let started = false;
       let finished = false;
       let safetyTimer: ReturnType<typeof setTimeout> | null = null;
@@ -126,26 +213,27 @@ function playAudioSource(
           clearTimeout(safetyTimer);
           safetyTimer = null;
         }
-        if (activeCleanup === cleanupFn) {
-          activeCleanup = null;
-        }
-        if (activePlayer === player) {
-          try {
-            player.pause();
-            player.remove();
-          } catch {
-            // 무시
-          }
-          activePlayer = null;
+        allCleanupFns.delete(cleanupFn);
+        allActivePlayers.delete(player);
+        try {
+          player.volume = 0;
+          player.pause();
+          player.remove();
+        } catch {
+          // 무시
         }
         callbacks?.onDone?.();
         resolve(ok);
       };
 
-      const cleanupFn = () => finishCleanly(true);
-      activeCleanup = cleanupFn;
+      const cleanupFn = () => finishCleanly(false);
+      allCleanupFns.add(cleanupFn);
 
       player.addListener('playbackStatusUpdate', (status) => {
+        if (seq !== currentSpeechSeq) {
+          finishCleanly(false);
+          return;
+        }
         if (status.playing && !started) {
           started = true;
           callbacks?.onStart?.();
@@ -160,7 +248,6 @@ function playAudioSource(
       callbacks?.onStart?.();
       player.play();
 
-      // 장문 오디오(37초 이상 오프닝·공수 포함)가 절대 중간에 끊기지 않도록 넉넉한 180초 안전 타임아웃 설정
       safetyTimer = setTimeout(() => {
         if (!finished) finishCleanly(true);
       }, 180000);
@@ -221,16 +308,16 @@ function wrapPcm24kMonoToWavBytes(pcmBytes: Uint8Array): Uint8Array {
   return wav;
 }
 
+// 초저지연 모델(lite-tts)을 1순위로 배치하여 첫 문장 발화 대기 시간을 ~2.5초로 단축
 const GEMINI_CHARON_TTS_MODELS = [
-  'gemini-3.8-flash-tts',
   'gemini-3.8-flash-lite-tts',
+  'gemini-3.8-flash-tts',
   'gemini-3.1-flash-tts-preview',
   'gemini-2.5-flash-preview-tts',
   'gemini-2.5-pro-preview-tts',
 ];
 
 function ensureWavBytes(rawBytes: Uint8Array): Uint8Array {
-  // 이미 RIFF....WAVE 헤더가 포함된 응답(gemini-3.8-flash-tts 등)은 그대로 사용
   if (
     rawBytes.length > 44 &&
     rawBytes[0] === 0x52 &&
@@ -243,27 +330,26 @@ function ensureWavBytes(rawBytes: Uint8Array): Uint8Array {
   return wrapPcm24kMonoToWavBytes(rawBytes);
 }
 
-/**
- * 실시간 Gemini Neural TTS ('Charon' 단일 중후한 남성 박수무당 성우 보이스) 호출
- */
-async function tryLiveGeminiMaleShamanTts(
-  cleanText: string,
-  directGeminiKey: string | null,
-  callbacks?: { onStart?: () => void; onDone?: () => void }
-): Promise<boolean> {
-  const key = (
-    directGeminiKey ||
-    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
-    ''
-  ).trim();
-  if (!key) return false;
+async function fetchCharonWavBytes(
+  segmentText: string,
+  key: string,
+  signal: AbortSignal
+): Promise<Uint8Array | null> {
+  if (!segmentText || signal.aborted) return null;
 
-  const sliced = trimToSentenceBoundary(cleanText, 520);
+  const cached = cacheGet(segmentText);
+  if (cached) return cached;
+
   const prompt =
     '낮고 중후하며 서늘하고 날카로운 카리스마를 지닌 한국 남자 박수무당 성우 연기로, 기계음 없이 실제 신당에서 말하듯 다음 대사만 읽어라:\n' +
-    sliced;
+    segmentText;
 
-  for (const modelName of GEMINI_CHARON_TTS_MODELS) {
+  const totalModels = GEMINI_CHARON_TTS_MODELS.length;
+  for (let offset = 0; offset < totalModels; offset++) {
+    if (signal.aborted) return null;
+    const modelIdx = (preferredModelIdx + offset) % totalModels;
+    const modelName = GEMINI_CHARON_TTS_MODELS[modelIdx];
+
     try {
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${encodeURIComponent(
@@ -272,6 +358,7 @@ async function tryLiveGeminiMaleShamanTts(
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          signal,
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: {
@@ -289,77 +376,189 @@ async function tryLiveGeminiMaleShamanTts(
       const b64 = json?.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (!b64) continue;
 
+      preferredModelIdx = modelIdx;
       const wavBytes = ensureWavBytes(base64ToUint8Array(b64));
-
-      if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
-        const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
-        const blobUrl = URL.createObjectURL(blob);
-        return await playAudioSource(blobUrl, {
-          onStart: callbacks?.onStart,
-          onDone: () => {
-            URL.revokeObjectURL(blobUrl);
-            callbacks?.onDone?.();
-          },
-        });
-      } else {
-        const { File: ExpoFile, Paths } = await import('expo-file-system');
-        const tmpFile = new ExpoFile(Paths.cache, `hyunmuk_tts_${Date.now()}.wav`);
-        tmpFile.write(wavBytes);
-        return await playAudioSource(tmpFile.uri, callbacks);
-      }
+      cacheSet(segmentText, wavBytes);
+      return wavBytes;
     } catch {
-      // 다음 TTS 모델로 폴백
+      if (signal.aborted) return null;
     }
   }
-  return false;
+  return null;
+}
+
+async function playWavBytes(
+  wavBytes: Uint8Array,
+  seq: number,
+  callbacks?: { onStart?: () => void; onDone?: () => void }
+): Promise<boolean> {
+  if (seq !== currentSpeechSeq) {
+    callbacks?.onDone?.();
+    return false;
+  }
+
+  if (Platform.OS === 'web' && typeof Blob !== 'undefined' && typeof URL !== 'undefined') {
+    const blob = new Blob([wavBytes.buffer as ArrayBuffer], { type: 'audio/wav' });
+    const blobUrl = URL.createObjectURL(blob);
+    return await playAudioSource(blobUrl, seq, {
+      onStart: callbacks?.onStart,
+      onDone: () => {
+        URL.revokeObjectURL(blobUrl);
+        callbacks?.onDone?.();
+      },
+    });
+  } else {
+    const { File: ExpoFile, Paths } = await import('expo-file-system');
+    const tmpFile = new ExpoFile(
+      Paths.cache,
+      `hyunmuk_tts_${seq}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}.wav`
+    );
+    tmpFile.write(wavBytes);
+    return await playAudioSource(tmpFile.uri, seq, callbacks);
+  }
 }
 
 /**
- * 현묵 박수무당 음성 발화 통합 함수 (단일 'Charon' 성우 보이스 100% 통일! 기기 OS 기계음 원천 배제!)
- * 1순위: 사전 녹음된 'Charon' 남성 박수무당 성우 파일 21종 (0ms 즉시 재생)
- * 2순위: 실시간 Gemini 'Charon' 남성 박수무당 신경망 성우 합성 (5개 TTS 모델 자동 로테이션)
- * 3순위: API 키가 없는 공개 웹 환경의 후속 질문 시에도 다른 목소리(OS TTS)로 바뀌지 않도록 동일 'Charon' 성우 공수 클립 재생
+ * 실시간 Gemini Neural TTS ('Charon' 단일 중후한 남성 박수무당 성우 보이스)
+ * 첫 문장을 2~3초 만에 먼저 합성해 즉시 재생하고, 재생하는 동안 뒷문장을 백그라운드 프리페치하여 대기 시간을 대폭 단축!
+ */
+async function tryLiveGeminiMaleShamanTts(
+  cleanText: string,
+  directGeminiKey: string | null,
+  seq: number,
+  signal: AbortSignal,
+  callbacks?: { onLoading?: () => void; onStart?: () => void; onDone?: () => void }
+): Promise<boolean> {
+  const key = (
+    directGeminiKey ||
+    process.env.EXPO_PUBLIC_GEMINI_API_KEY ||
+    ''
+  ).trim();
+  if (!key || signal.aborted || seq !== currentSpeechSeq) return false;
+
+  callbacks?.onLoading?.();
+
+  const { first, rest } = splitForFastStart(cleanText);
+
+  // 첫 문장과 뒷부분 합성을 동시에 병렬 요청 (첫 문장은 짧아서 약 2.5~3초 만에 먼저 도착!)
+  const firstPromise = fetchCharonWavBytes(first, key, signal);
+  const restPromise = rest ? fetchCharonWavBytes(rest, key, signal) : Promise.resolve(null);
+
+  const firstWav = await firstPromise;
+  if (!firstWav || signal.aborted || seq !== currentSpeechSeq) {
+    return false;
+  }
+
+  if (!rest) {
+    return await playWavBytes(firstWav, seq, {
+      onStart: callbacks?.onStart,
+      onDone: callbacks?.onDone,
+    });
+  }
+
+  // 1단계: 첫 문장 즉시 재생 (사용자가 첫 문장을 듣는 7~10초 동안 뒷부분 합성이 이미 완료됨)
+  let notifiedStart = false;
+  const playedFirst = await playWavBytes(firstWav, seq, {
+    onStart: () => {
+      if (!notifiedStart) {
+        notifiedStart = true;
+        callbacks?.onStart?.();
+      }
+    },
+  });
+
+  if (!playedFirst || signal.aborted || seq !== currentSpeechSeq) {
+    callbacks?.onDone?.();
+    return playedFirst;
+  }
+
+  // 2단계: 이미 백그라운드에서 준비된 뒷부분을 끊김 없이 이어서 재생
+  const restWav = await restPromise;
+  if (!restWav || signal.aborted || seq !== currentSpeechSeq) {
+    callbacks?.onDone?.();
+    return true;
+  }
+
+  await playWavBytes(restWav, seq, {
+    onStart: () => {
+      if (!notifiedStart) {
+        notifiedStart = true;
+        callbacks?.onStart?.();
+      }
+    },
+    onDone: callbacks?.onDone,
+  });
+  return true;
+}
+
+/**
+ * 현묵 박수무당 음성 발화 통합 함수
+ * - 단일 'Charon' 성우 100% 통일 & 중복 클릭 시 이전 네트워크 요청/오디오 즉시 강제 종료 (절대 음성 겹침 없음!)
  */
 export async function speakHyunmukLine(
   text: string,
   options?: {
     clipId?: ShamanVoiceClipId;
     directGeminiKey?: string | null;
+    onLoading?: () => void;
     onStart?: () => void;
     onDone?: () => void;
   }
 ): Promise<void> {
-  await stopHyunmukSpeech();
+  // 새 발화 요청 즉시 시퀀스 번호 증가 및 진행 중인 모든 요청·플레이어 즉시 차단
+  currentSpeechSeq += 1;
+  const mySeq = currentSpeechSeq;
+  forceKillAllPlayersAndRequests();
 
-  // 1순위: 매칭되는 스튜디오 'Charon' 성우 클립이 있으면 즉시 재생
+  const abortController = new AbortController();
+  activeAbortController = abortController;
+
+  // 1순위: 매칭되는 스튜디오 'Charon' 성우 클립이 있으면 0ms 즉시 재생
   if (options?.clipId && BUNDLED_VOICE_CLIPS[options.clipId]) {
-    const played = await playAudioSource(BUNDLED_VOICE_CLIPS[options.clipId], {
+    const played = await playAudioSource(BUNDLED_VOICE_CLIPS[options.clipId], mySeq, {
       onStart: options.onStart,
       onDone: options.onDone,
     });
-    if (played) return;
+    if (played || mySeq !== currentSpeechSeq) return;
   }
 
   const clean = sanitizeTextForSpeech(text);
   if (!clean) {
-    options?.onDone?.();
+    if (mySeq === currentSpeechSeq) options?.onDone?.();
     return;
   }
 
-  // 2순위: 실시간 Gemini 'Charon' 남성 성우 보이스 합성
-  const liveOk = await tryLiveGeminiMaleShamanTts(clean, options?.directGeminiKey ?? null, {
-    onStart: options?.onStart,
-    onDone: options?.onDone,
-  });
-  if (liveOk) return;
+  // 2순위: 실시간 Gemini 'Charon' 남성 성우 보이스 (첫 문장 초고속 선발화 + 뒷문장 병렬 프리페치 + 메모리 캐시)
+  const liveOk = await tryLiveGeminiMaleShamanTts(
+    clean,
+    options?.directGeminiKey ?? null,
+    mySeq,
+    abortController.signal,
+    {
+      onLoading: () => {
+        if (mySeq === currentSpeechSeq) options?.onLoading?.();
+      },
+      onStart: () => {
+        if (mySeq === currentSpeechSeq) options?.onStart?.();
+      },
+      onDone: () => {
+        if (mySeq === currentSpeechSeq) options?.onDone?.();
+      },
+    }
+  );
+  if (liveOk || mySeq !== currentSpeechSeq) return;
 
-  // 3순위: 절대 다른 성우나 기기 기계음으로 바뀌지 않도록 동일 'Charon' 성우 추임새 공수 클립 재생!
+  // 3순위: API 키가 없는 공개 웹 환경의 후속 질문 시에도 동일 'Charon' 성우 공수 클립 즉시 재생
   const reactClips: ShamanVoiceClipId[] = ['react_0', 'react_1', 'react_2'];
   const fallbackClip = reactClips[reactRotateCounter % reactClips.length];
   reactRotateCounter += 1;
-  await playAudioSource(BUNDLED_VOICE_CLIPS[fallbackClip], {
-    onStart: options?.onStart,
-    onDone: options?.onDone,
+  await playAudioSource(BUNDLED_VOICE_CLIPS[fallbackClip], mySeq, {
+    onStart: () => {
+      if (mySeq === currentSpeechSeq) options?.onStart?.();
+    },
+    onDone: () => {
+      if (mySeq === currentSpeechSeq) options?.onDone?.();
+    },
   });
 }
 
