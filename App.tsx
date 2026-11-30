@@ -221,14 +221,10 @@ export default function App() {
     clipId?: ShamanVoiceClipId
   ) => {
     setActiveVoiceMsgId(msgId);
-    setVoicePhase(clipId ? 'playing' : 'loading');
+    setVoicePhase('playing');
     void speakHyunmukLine(text, {
       clipId,
       directGeminiKey,
-      onLoading: () => {
-        setActiveVoiceMsgId(msgId);
-        setVoicePhase('loading');
-      },
       onStart: () => {
         setActiveVoiceMsgId(msgId);
         setVoicePhase('playing');
@@ -440,9 +436,7 @@ export default function App() {
         },
       });
 
-      const followupClip = (directGeminiKey || '').trim()
-        ? undefined
-        : pickFollowupShamanClip(`${userText} ${finalReply}`);
+      const followupClip = pickFollowupShamanClip(`${userText} ${finalReply}`);
 
       setMessages((prev) =>
         prev.map((item) =>
