@@ -42,7 +42,11 @@ import {
   saveSelectedModel,
   signInWithOpenRouterOAuth,
 } from './src/services/aiService';
-import { speakHyunmukLine, stopHyunmukSpeech } from './src/services/voiceService';
+import {
+  ShamanVoiceClipId,
+  speakHyunmukLine,
+  stopHyunmukSpeech,
+} from './src/services/voiceService';
 import { AnimeDialogueStage, HyunmukMood } from './src/components/AnimeDialogueStage';
 import { VoicePromptBar } from './src/components/VoicePromptBar';
 import { BirthInputCard } from './src/components/BirthInputCard';
@@ -57,13 +61,14 @@ interface DialogueMessage {
   id: string;
   sender: 'hyunmuk' | 'user';
   text: string;
+  clipId?: ShamanVoiceClipId;
   fromVoice?: boolean;
   mood?: HyunmukMood;
   attachedSajuCard?: boolean;
 }
 
 const OPENING_LINE =
-  '왔냐. 듣기 좋은 위로받으러 왔으면 번지수 틀렸고, 네 인생이 왜 도돌이표인지 알고 싶으면 앉아라.\n생년월일(양·음력), 태어난 시간, 지역, 성별—아래 마이크(🎙️) 누르고 말로 툭 던지든 채팅으로 치든 편한 대로 불어 봐.';
+  '쯧… 문지방 넘기도 전부터 네 어깨 위에 내려앉은 한숨과 객기가 먼저 코끝을 찌르는구나.\n달콤한 빈말로 속이나 달래러 왔거든 당장 발길 돌리고, 네 팔자가 어째서 늘 같은 자리에서 헛도는지 기어이 끝장을 보려거든 그 자리에 똑바로 앉거라!\n태어난 해와 달, 날과 생시, 그리고 태어난 고을과 남녀 구분까지 숨김없이 고해 봐라!';
 
 const STARTER_CHIPS = [
   '95년 5월 15일 양력 오후 2시 반 서울 남자',
@@ -124,13 +129,14 @@ export default function App() {
       id: 'opening-1',
       sender: 'hyunmuk',
       text: OPENING_LINE,
+      clipId: 'opening',
       mood: 'idle',
     },
   ]);
   const [quickChips, setQuickChips] = useState<string[]>(STARTER_CHIPS);
   const [mood, setMood] = useState<HyunmukMood>('idle');
   const [spotlightLine, setSpotlightLine] = useState<string>(
-    '“생년월일시랑 태어난 동네, 성별부터 불어 봐. 마이크로 말해도 알아듣는다.”'
+    '“쯧… 문지방 넘기도 전부터 네 어깨 위에 내려앉은 한숨이 먼저 보이는구나. 생년월일시부터 똑바로 고해 봐라!”'
   );
   const [shakeTrigger, setShakeTrigger] = useState<number>(0);
 
@@ -169,6 +175,7 @@ export default function App() {
 
         if (voiceOn && Platform.OS !== 'web') {
           void speakHyunmukLine(OPENING_LINE, {
+            clipId: 'opening',
             onStart: () => setIsSpeaking(true),
             onDone: () => setIsSpeaking(false),
           });
@@ -191,12 +198,18 @@ export default function App() {
   const sayAsHyunmuk = (
     text: string,
     nextMood: HyunmukMood,
-    options?: { attachSaju?: boolean; triggerShake?: boolean; speakNow?: boolean }
+    options?: {
+      clipId?: ShamanVoiceClipId;
+      attachSaju?: boolean;
+      triggerShake?: boolean;
+      speakNow?: boolean;
+    }
   ) => {
     const newMsg: DialogueMessage = {
       id: `hm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       sender: 'hyunmuk',
       text,
+      clipId: options?.clipId,
       mood: nextMood,
       attachedSajuCard: options?.attachSaju,
     };
@@ -213,6 +226,8 @@ export default function App() {
 
     if (voiceEnabled && options?.speakNow !== false) {
       void speakHyunmukLine(text, {
+        clipId: options?.clipId,
+        directGeminiKey,
         onStart: () => setIsSpeaking(true),
         onDone: () => setIsSpeaking(false),
       });
@@ -256,15 +271,17 @@ export default function App() {
       setQuickChips(FOLLOWUP_CHIPS);
 
       const preview = buildInstantRoastPreview(computed);
+      const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
       const introRoast =
-        `원국 확정 완료. ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
+        `허어… 천기를 열어 보니 ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
           computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
-        } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 구조다.\n\n` +
+        } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 팔자로구나!\n\n` +
         `${preview.behaviorPattern}\n\n` +
-        `🔥 한마디 먼저 하자면: “${preview.spicyOneLiner}”\n` +
-        `아래에 8단계 정밀 감정서를 실시간으로 써 내려가고 있으니 읽고 더 물어볼 게 있으면 바로 말 걸어라.`;
+        `🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n` +
+        `아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
 
       sayAsHyunmuk(introRoast, 'roast', {
+        clipId: stemClipId,
         attachSaju: true,
         triggerShake: true,
         speakNow: true,
@@ -274,9 +291,9 @@ export default function App() {
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : '만세력 계산 오류';
       sayAsHyunmuk(
-        `잠깐, 달력 계산이 안 맞는다. ${errMsg} 다시 정확히 말해 봐라.`,
+        `에구, 이 사람아! 역법 달력이 맞질 않는구나. ${errMsg} 다시 똑바로 고해 봐라.`,
         'sigh',
-        { speakNow: true }
+        { clipId: 'ask_date', speakNow: true }
       );
     }
   };
@@ -291,18 +308,21 @@ export default function App() {
     setMood('idle');
     setQuickChips(STARTER_CHIPS);
     const resetLine =
-      '판 새로 깔았다. 새로 볼 사람의 생년월일(양·음력), 태어난 시간, 지역, 성별을 말하거나 입력해 봐라.';
+      '좋다, 신당 판을 새로 깔았다. 새로 점지해 볼 사람의 생년월일시와 태어난 고을, 남녀 구분을 숨김없이 고해 봐라!';
     setMessages([
       {
         id: `reset-${Date.now()}`,
         sender: 'hyunmuk',
         text: resetLine,
+        clipId: 'reset',
         mood: 'idle',
       },
     ]);
     setSpotlightLine(`“${resetLine}”`);
     if (voiceEnabled) {
       void speakHyunmukLine(resetLine, {
+        clipId: 'reset',
+        directGeminiKey,
         onStart: () => setIsSpeaking(true),
         onDone: () => setIsSpeaking(false),
       });
@@ -333,7 +353,10 @@ export default function App() {
       const step = evaluateNextInterviewStep(merged);
       if (step.missingKey !== 'ready') {
         setQuickChips(step.quickChips);
-        sayAsHyunmuk(step.hyunmukLine, step.mood, { speakNow: true });
+        sayAsHyunmuk(step.hyunmukLine, step.mood, {
+          clipId: step.voiceClipKey,
+          speakNow: true,
+        });
         return;
       }
 
@@ -388,6 +411,7 @@ export default function App() {
 
       if (voiceEnabled) {
         void speakHyunmukLine(finalReply, {
+          directGeminiKey,
           onStart: () => setIsSpeaking(true),
           onDone: () => setIsSpeaking(false),
         });
@@ -468,17 +492,19 @@ export default function App() {
                       <Image source={IMG_AVATAR} style={styles.chatAvatar} />
                       <View style={styles.masterBubble}>
                         <View style={styles.masterBubbleTop}>
-                          <Text style={styles.masterName}>현묵(玄墨)</Text>
+                          <Text style={styles.masterName}>박수무당 현묵(玄墨)</Text>
                           <TouchableOpacity
                             style={styles.replayVoiceBtn}
                             onPress={() =>
                               speakHyunmukLine(msg.text, {
+                                clipId: msg.clipId,
+                                directGeminiKey,
                                 onStart: () => setIsSpeaking(true),
                                 onDone: () => setIsSpeaking(false),
                               })
                             }
                           >
-                            <Text style={styles.replayVoiceText}>🔊 대사 듣기</Text>
+                            <Text style={styles.replayVoiceText}>🔊 육성 공수 듣기</Text>
                           </TouchableOpacity>
                         </View>
                         <MarkdownBody content={msg.text} largeText={false} />

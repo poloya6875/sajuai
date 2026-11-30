@@ -43,10 +43,10 @@ const MOOD_IMAGES: Record<HyunmukMood, ReturnType<typeof require>> = {
 };
 
 const MOOD_LABELS: Record<HyunmukMood, { text: string; color: string }> = {
-  idle: { text: '냉소 탐색', color: '#F3CF7A' },
-  sigh: { text: '한심함 감지', color: '#FB923C' },
-  analyzing: { text: '천문 원국 해부 중', color: '#38BDF8' },
-  roast: { text: '🔥 극한 팩폭 각성', color: '#FF3358' },
+  idle: { text: '신안(神眼) 탐색', color: '#F3CF7A' },
+  sigh: { text: '혀를 차며 한심해함', color: '#FB923C' },
+  analyzing: { text: '천기·지장간 해부 중', color: '#38BDF8' },
+  roast: { text: '🔥 신내림 팩폭 공수', color: '#FF3358' },
 };
 
 export const AnimeDialogueStage: React.FC<Props> = ({

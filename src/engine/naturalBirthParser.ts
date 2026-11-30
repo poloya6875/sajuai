@@ -17,8 +17,19 @@ export interface DraftBirthState {
   roastIntensity?: 1 | 2 | 3;
 }
 
+export type BundledVoiceClipKey =
+  | 'opening'
+  | 'ask_date'
+  | 'ask_calendar'
+  | 'ask_time'
+  | 'ask_gender_city'
+  | 'ask_gender'
+  | 'ask_city'
+  | 'reset';
+
 export interface NextQuestionStep {
   missingKey: 'birthDate' | 'calendarType' | 'birthTime' | 'genderAndCity' | 'gender' | 'city' | 'ready';
+  voiceClipKey?: BundledVoiceClipKey;
   hyunmukLine: string;
   mood: 'idle' | 'sigh' | 'analyzing' | 'roast';
   quickChips: string[];
@@ -250,9 +261,9 @@ export function mergeNaturalInputIntoDraft(
   }
 
   // 4. 성별 추출
-  if (/남자|남성|남생|건명|아들|총각|남(?:\s|$|,|\.)/.test(text)) {
+  if (/남자|남성|남생|사내|건명|아들|총각|남(?:\s|$|,|\.)/.test(text)) {
     next.gender = 'male';
-  } else if (/여자|여성|여생|곤명|딸|처녀|여(?:\s|$|,|\.)/.test(text)) {
+  } else if (/여자|여성|여생|여인|곤명|딸|처녀|여(?:\s|$|,|\.)/.test(text)) {
     next.gender = 'female';
   }
 
@@ -301,9 +312,10 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
   if (!draft.year || !draft.month || !draft.day) {
     return {
       missingKey: 'birthDate',
-      mood: 'idle',
+      voiceClipKey: 'ask_date',
+      mood: 'sigh',
       hyunmukLine:
-        '생년월일이 빠졌잖냐. 몇 년 몇 월 며칠에 태어났는지부터 똑바로 말해 봐. “95년 5월 15일 양력 오후 2시 서울 남자”처럼 한 번에 툭 던져도 알아듣는다.',
+        '에구, 이 사람아. 태어난 해와 달, 날도 안 일러주고 무슨 천기를 보겠다는 게냐! 몇 년 몇 월 며칠에 세상에 나왔는지부터 똑바로 고하거라.',
       quickChips: [
         '95년 5월 15일 양력',
         '88년 8월 12일 양력',
@@ -315,18 +327,21 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
   if (!draft.calendarType) {
     return {
       missingKey: 'calendarType',
+      voiceClipKey: 'ask_calendar',
       mood: 'sigh',
-      hyunmukLine: `${draft.year}년 ${draft.month}월 ${draft.day}일… 그게 양력이냐, 음력이냐? 만세력 절기 잡으려면 역법부터 확실해야지.`,
-      quickChips: ['양력이야', '음력(평달)이야', '음력 윤달이야'],
+      hyunmukLine:
+        '잠깐 멈추거라. 방금 고한 그 생일이 양력이더냐, 음력이더냐? 윤달인지 평달인지까지 분명히 일러야 절기가 어긋나지 않는 법이다.',
+      quickChips: ['양력이야', '음력 평달이야', '음력 윤달이야'],
     };
   }
 
   if (draft.hour === undefined && !draft.hourUnknown) {
     return {
       missingKey: 'birthTime',
+      voiceClipKey: 'ask_time',
       mood: 'idle',
       hyunmukLine:
-        '태어난 시간은 몇 시 몇 분이냐? 시주(時柱)가 있어야 네 말년과 숨겨진 본성까지 다 까본다. 정 모르면 모른다고 해.',
+        '태어난 시(時)를 빼먹었구나. 몇 시 몇 분에 첫울음을 터뜨렸느냐? 시주 기둥을 세워야 네 말년 복록과 숨겨둔 속내까지 다 발라낸다. 정 모르면 모른다고 고하거라.',
       quickChips: ['오전 9시 30분', '오후 2시 30분', '밤 11시 20분', '태어난 시간은 몰라'],
     };
   }
@@ -334,9 +349,10 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
   if (!draft.gender && !draft.cityId) {
     return {
       missingKey: 'genderAndCity',
+      voiceClipKey: 'ask_gender_city',
       mood: 'sigh',
       hyunmukLine:
-        '거의 다 됐다. 성별(대운 순·역행 기준)이랑 태어난 지역(진태양시 경도 보정용)만 마저 불어라. 예: “서울 남자” 또는 “부산 여자”.',
+        '거의 다 짚었다. 대운이 순으로 흐르는지 역으로 치는지 보려면 사내인지 여인인지 알아야 하고, 태어난 고을을 알아야 진짜 태양시를 잡는다. 어서 마저 일러라.',
       quickChips: ['서울 남자', '서울 여자', '경기 남자', '경기 여자', '부산 남자', '부산 여자'],
     };
   }
@@ -344,18 +360,20 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
   if (!draft.gender) {
     return {
       missingKey: 'gender',
+      voiceClipKey: 'ask_gender',
       mood: 'idle',
-      hyunmukLine: '대운 순행·역행 계산해야 하니까 성별만 알려줘라. 남자냐, 여자냐?',
-      quickChips: ['남자야', '여자야'],
+      hyunmukLine: '대운의 순역부터 갈라야 하니, 네가 사내인지 여인인지 마저 고하거라.',
+      quickChips: ['사내(남자)', '여인(여자)'],
     };
   }
 
   if (!draft.cityId) {
     return {
       missingKey: 'city',
+      voiceClipKey: 'ask_city',
       mood: 'idle',
       hyunmukLine:
-        '어느 동네에서 태어났냐? 서울이랑 부산만 해도 태양시가 8분 넘게 차이 난다. 태어난 도시만 찍어 봐.',
+        '어느 고을에서 태어났느냐? 서울과 부산만 해도 해 뜨는 시각이 다르니 태어난 지역을 똑바로 일러라.',
       quickChips: ['서울', '경기', '인천', '부산', '대구', '대전', '광주', '제주'],
     };
   }
@@ -363,7 +381,8 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
   return {
     missingKey: 'ready',
     mood: 'analyzing',
-    hyunmukLine: '좋아, 원국 산출에 필요한 조건은 전부 확보했다. 변명할 준비 하지 마라. 지금 바로 천문 만세력과 지장간을 연다.',
+    hyunmukLine:
+      '허어… 사주 여덟 글자가 눈앞에 쫙 펼쳐지는구나. 합죽선 접고 네 지장간 밑바닥까지 낱낱이 발라낼 터이니 귀 똑바로 열고 들어라!',
     quickChips: [],
   };
 }
