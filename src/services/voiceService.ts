@@ -50,7 +50,25 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
 };
 
 let activePlayer: AudioPlayer | null = null;
+let activeCleanup: (() => void) | null = null;
 let reactRotateCounter = 0;
+
+function trimToSentenceBoundary(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const sub = text.slice(0, maxChars);
+  const lastEnd = Math.max(
+    sub.lastIndexOf('. '),
+    sub.lastIndexOf('! '),
+    sub.lastIndexOf('? '),
+    sub.lastIndexOf('다.'),
+    sub.lastIndexOf('라!'),
+    sub.lastIndexOf('나!')
+  );
+  if (lastEnd > maxChars * 0.45) {
+    return sub.slice(0, lastEnd + 2).trim();
+  }
+  return sub.trim();
+}
 
 export function sanitizeTextForSpeech(raw: string): string {
   return raw
@@ -65,6 +83,14 @@ export function sanitizeTextForSpeech(raw: string): string {
 }
 
 export async function stopHyunmukSpeech(): Promise<void> {
+  if (activeCleanup) {
+    try {
+      activeCleanup();
+    } catch {
+      // 무시
+    }
+    activeCleanup = null;
+  }
   try {
     if (activePlayer) {
       activePlayer.pause();
@@ -87,16 +113,25 @@ function playAudioSource(
 ): Promise<boolean> {
   return new Promise((resolve) => {
     try {
-      const player = createAudioPlayer(source, { updateInterval: 200 });
+      const player = createAudioPlayer(source, { updateInterval: 250 });
       activePlayer = player;
       let started = false;
       let finished = false;
+      let safetyTimer: ReturnType<typeof setTimeout> | null = null;
 
       const finishCleanly = (ok: boolean) => {
         if (finished) return;
         finished = true;
+        if (safetyTimer) {
+          clearTimeout(safetyTimer);
+          safetyTimer = null;
+        }
+        if (activeCleanup === cleanupFn) {
+          activeCleanup = null;
+        }
         if (activePlayer === player) {
           try {
+            player.pause();
             player.remove();
           } catch {
             // 무시
@@ -106,6 +141,9 @@ function playAudioSource(
         callbacks?.onDone?.();
         resolve(ok);
       };
+
+      const cleanupFn = () => finishCleanly(true);
+      activeCleanup = cleanupFn;
 
       player.addListener('playbackStatusUpdate', (status) => {
         if (status.playing && !started) {
@@ -122,10 +160,10 @@ function playAudioSource(
       callbacks?.onStart?.();
       player.play();
 
-      // 안전 타임아웃 (최대 35초)
-      setTimeout(() => {
+      // 장문 오디오(37초 이상 오프닝·공수 포함)가 절대 중간에 끊기지 않도록 넉넉한 180초 안전 타임아웃 설정
+      safetyTimer = setTimeout(() => {
         if (!finished) finishCleanly(true);
-      }, 35000);
+      }, 180000);
     } catch {
       callbacks?.onDone?.();
       resolve(false);
@@ -198,7 +236,7 @@ async function tryLiveGeminiMaleShamanTts(
   ).trim();
   if (!key) return false;
 
-  const sliced = cleanText.length > 260 ? cleanText.slice(0, 260) : cleanText;
+  const sliced = trimToSentenceBoundary(cleanText, 520);
   const prompt =
     '낮고 중후하며 서늘하고 날카로운 카리스마를 지닌 한국 남자 박수무당 성우 연기로, 기계음 없이 실제 신당에서 말하듯 다음 대사만 읽어라:\n' +
     sliced;
@@ -278,8 +316,7 @@ async function tryVerifiedMaleSystemVoiceOnly(
       return false; // 남성 음성이 없으면 여성 기계음(Heami 등)이 절대 나오지 않도록 차단!
     }
 
-    const spokenSlice =
-      cleanText.length > 280 ? cleanText.slice(0, 280) : cleanText;
+    const spokenSlice = trimToSentenceBoundary(cleanText, 550);
 
     return await new Promise((resolve) => {
       Speech.speak(spokenSlice, {
