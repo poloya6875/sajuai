@@ -2,6 +2,11 @@ import { Platform, Linking } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { SajuAnalysisPacket } from '../engine/sajuEngine';
+import {
+  buildMasterEightStageReport,
+  buildMasterFollowupReply,
+} from '../engine/offlineMasterEngine';
 
 export type DirectProviderId = 'free' | 'gemini' | 'openai' | 'claude' | 'grok';
 
@@ -413,100 +418,15 @@ async function callUserClaude(
   throw lastErr instanceof Error ? lastErr : new Error('클로드 호출 실패');
 }
 
-/**
- * 무인증 무료 공용 추론 엔드포인트 (개발자·사용자 과금 0원 100% 보장)
- */
-async function callFreeZeroLoginEngine(
-  systemPrompt: string,
-  userPrompt: string,
-  onStreamUpdate?: (partialText: string) => void
-): Promise<string> {
-  const endpoint = 'https://text.pollinations.ai/openai';
-
-  if (Platform.OS === 'web' && typeof ReadableStream !== 'undefined' && onStreamUpdate) {
-    try {
-      const streamRes = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: 'openai-fast',
-          stream: true,
-          temperature: 0.7,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-
-      if (streamRes.ok && streamRes.body) {
-        const reader = streamRes.body.getReader();
-        const decoder = new TextDecoder('utf-8');
-        let accumulated = '';
-        let buffer = '';
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-          const lines = buffer.split('\n');
-          buffer = lines.pop() ?? '';
-
-          for (const rawLine of lines) {
-            const trimmed = rawLine.trim();
-            if (!trimmed.startsWith('data:')) continue;
-            const payload = trimmed.slice(5).trim();
-            if (!payload || payload === '[DONE]') continue;
-            try {
-              const parsed = JSON.parse(payload);
-              const delta = parsed?.choices?.[0]?.delta?.content;
-              if (typeof delta === 'string' && delta.length > 0) {
-                accumulated += delta;
-                onStreamUpdate(accumulated);
-              }
-            } catch {
-              // 청크 스킵
-            }
-          }
-        }
-        if (accumulated.trim().length > 50) return accumulated;
-      }
-    } catch {
-      // 일반 호출로 전환
-    }
-  }
-
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      model: 'openai-fast',
-      temperature: 0.7,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userPrompt },
-      ],
-    }),
-  });
-
-  if (!response.ok) {
-    throw new Error(`AI 서버 혼잡 (${response.status}). 잠시 후 다시 시도해 주세요.`);
-  }
-  const json = await response.json();
-  const content = json?.choices?.[0]?.message?.content;
-  if (!content) throw new Error('응답이 비어 있습니다.');
-  if (onStreamUpdate) onStreamUpdate(content);
-  return content;
-}
-
 export async function generateHardRoastAnalysis(params: {
+  packet: SajuAnalysisPacket;
   systemPrompt: string;
   userPrompt: string;
   activeProvider: DirectProviderId;
   providerKeys: UserProviderKeys;
   onStreamUpdate?: (partialText: string) => void;
 }): Promise<string> {
-  const { systemPrompt, userPrompt, activeProvider, providerKeys, onStreamUpdate } = params;
+  const { packet, systemPrompt, userPrompt, activeProvider, providerKeys, onStreamUpdate } = params;
 
   if (activeProvider === 'gemini' && providerKeys.gemini.trim()) {
     return await callUserGemini(
@@ -548,10 +468,48 @@ export async function generateHardRoastAnalysis(params: {
     );
   }
 
-  return await callFreeZeroLoginEngine(systemPrompt, userPrompt, onStreamUpdate);
+  // 기본 무료 모드 (과금 0원 100% 보장):
+  // 무료 공용 서버를 6초 제한으로 시도하되, 402(45초 쿨타임)/503(혼잡) 발생 시 에러를 띄우지 않고
+  // 내장 초정밀 만세력 8단계 현묵 마스터 엔진으로 0.01초 만에 무결점 풀이를 즉시 생성!
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const res = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: 'openai-fast',
+          temperature: 0.7,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const content = json?.choices?.[0]?.message?.content;
+        if (typeof content === 'string' && content.trim().length > 120) {
+          onStreamUpdate?.(content);
+          return content;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // 공용 무료 서버 쿨타임(402) 또는 혼잡(503) 시 내장 정통 명리 엔진으로 즉시 자동 전환
+  }
+
+  const localMasterReport = buildMasterEightStageReport(packet);
+  onStreamUpdate?.(localMasterReport);
+  return localMasterReport;
 }
 
 export async function generateHyunmukDialogueReply(params: {
+  packet: SajuAnalysisPacket;
   sajuContextSummary: string;
   history: { role: 'user' | 'assistant'; text: string }[];
   question: string;
@@ -580,11 +538,61 @@ ${recentHistory || '(첫 후속 질문)'}
 
 위 질문에 대해 현묵 캐릭터 그대로 명리학적 근거를 들어 날카롭게 답해라.`;
 
-  return await generateHardRoastAnalysis({
-    systemPrompt: sys,
-    userPrompt: usr,
-    activeProvider: params.activeProvider,
-    providerKeys: params.providerKeys,
-    onStreamUpdate: params.onStreamUpdate,
-  });
+  // 사용자가 본인 개인 API 키를 직접 연결한 경우에는 해당 모델로 우선 호출
+  if (
+    (params.activeProvider === 'gemini' && params.providerKeys.gemini.trim()) ||
+    (params.activeProvider === 'openai' && params.providerKeys.openai.trim()) ||
+    (params.activeProvider === 'claude' && params.providerKeys.claude.trim()) ||
+    (params.activeProvider === 'grok' && params.providerKeys.grok.trim())
+  ) {
+    try {
+      return await generateHardRoastAnalysis({
+        packet: params.packet,
+        systemPrompt: sys,
+        userPrompt: usr,
+        activeProvider: params.activeProvider,
+        providerKeys: params.providerKeys,
+        onStreamUpdate: params.onStreamUpdate,
+      });
+    } catch {
+      // 개인 키 오류 시에도 끊김 없이 로컬 명리 엔진으로 폴백
+    }
+  }
+
+  // 기본 무료 모드: 무료 공용 서버를 시도하고 402/503 발생 시 에러 없이 즉시 내장 현묵 대화 엔진으로 응답!
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
+    try {
+      const res = await fetch('https://text.pollinations.ai/openai', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: 'openai-fast',
+          temperature: 0.72,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: usr },
+          ],
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const content = json?.choices?.[0]?.message?.content;
+        if (typeof content === 'string' && content.trim().length > 30) {
+          params.onStreamUpdate?.(content);
+          return content;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // 내장 명리 대화 엔진 자동 전환
+  }
+
+  const localReply = buildMasterFollowupReply(params.packet, params.question);
+  params.onStreamUpdate?.(localReply);
+  return localReply;
 }

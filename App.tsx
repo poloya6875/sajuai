@@ -287,6 +287,7 @@ export default function App() {
       setRoastMarkdown('');
       const builtPrompts = buildHardRoastPrompt(computedPacket);
       const resultMd = await generateHardRoastAnalysis({
+        packet: computedPacket,
         systemPrompt: builtPrompts.systemPrompt,
         userPrompt: builtPrompts.userPrompt,
         activeProvider,
@@ -465,6 +466,7 @@ export default function App() {
         }));
 
       const finalReply = await generateHyunmukDialogueReply({
+        packet,
         sajuContextSummary: buildCompactSajuSummaryForChat(packet),
         history: historyForAi,
         question: userText,

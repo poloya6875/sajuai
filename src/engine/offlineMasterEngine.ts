@@ -1,0 +1,336 @@
+import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
+import { FiveElement } from './myungriTables';
+
+interface TenGodGroupStats {
+  bigeop: number;   // 비견·겁재
+  siksang: number;  // 식신·상관
+  jaeseong: number; // 편재·정재
+  gwanseong: number;// 편관·정관
+  inseong: number;  // 편인·정인
+  rawNames: string[];
+}
+
+function countTenGodGroups(packet: SajuAnalysisPacket): TenGodGroupStats {
+  const stats: TenGodGroupStats = {
+    bigeop: 0,
+    siksang: 0,
+    jaeseong: 0,
+    gwanseong: 0,
+    inseong: 0,
+    rawNames: [],
+  };
+
+  const add = (tg: string, weight: number) => {
+    if (!tg || tg === '일간(본원)') return;
+    stats.rawNames.push(tg);
+    if (tg === '비견' || tg === '겁재') stats.bigeop += weight;
+    else if (tg === '식신' || tg === '상관') stats.siksang += weight;
+    else if (tg === '편재' || tg === '정재') stats.jaeseong += weight;
+    else if (tg === '편관' || tg === '정관') stats.gwanseong += weight;
+    else if (tg === '편인' || tg === '정인') stats.inseong += weight;
+  };
+
+  const list: (PillarDetail | null)[] = [
+    packet.pillars.year,
+    packet.pillars.month,
+    packet.pillars.day,
+    packet.pillars.hour,
+  ];
+
+  for (const p of list) {
+    if (!p) continue;
+    add(p.stemTenGod, 1.0);
+    const branchWeight = p.position === '월주' ? 1.8 : p.position === '일주' ? 1.4 : 1.0;
+    add(p.branchTenGod, branchWeight);
+  }
+
+  return stats;
+}
+
+const STEM_CHARACTER_ROAST: Record<
+  string,
+  { essence: string; blindspot: string; punch: string }
+> = {
+  갑: {
+    essence: '하늘로 곧게 솟구쳐야 직성이 풀리는 대목(大木) 기질로, 남 밑에서 고개 숙이고 눈치 보는 판에 오래 못 버티는 우두머리 기운이 뚜렷하구나.',
+    blindspot: '문제는 꺾일지언정 휘어질 줄 모르는 그 뻣뻣한 자존심이다! 한번 체면이 상하면 속으로 곪아 터지면서도 죽어도 먼저 손 내밀지 못해 다 잡은 귀인과 복록을 제 발로 걷어차기 일쑤렷다.',
+    punch: '대장 노릇과 외고집 독불장군은 종이 한 장 차이거늘, 너는 고집을 소신이라 착각하고 있구나!',
+  },
+  을: {
+    essence: '모진 바람과 바위틈에서도 기어이 뿌리를 내리는 덩굴초 기질로, 환경 적응력과 현실 감각 하나는 귀신같이 발달했구나.',
+    blindspot: '겉으로는 사람 좋은 미소로 다 맞춰주는 척하나, 속으로는 손익 계산 주판알이 쉴 새 없이 튀고 있더구나! 서운한 걸 그 자리에서 말 못 하고 가슴 밑바닥에 차곡차곡 쌓아두다 한순간에 차갑게 손절하는 뒤끝이 무섭다.',
+    punch: '부드러운 척 속내 감추다 결국 네가 친 울타리 안에서 스스로 외로워질 팔자로다!',
+  },
+  병: {
+    essence: '중천에 뜬 태양처럼 존재감과 추진력, 화끈한 발산력이 사주 전면에 타오르는 불덩이 기질이로구나.',
+    blindspot: '성미가 번갯불에 콩 구워 먹을 만큼 급하구나! 좋을 땐 간 쓸개 다 빼줄 듯 불타오르다가도 식을 땐 재도 안 남고, 속마음이 낯빛과 말투에 1초 만에 다 새어 나가니 실속은 남에게 다 뺏기고 허울만 쥐기 십상이렷다.',
+    punch: '솔직한 것과 입에 문고리가 고장 난 것은 전혀 다른 문제란 말이다!',
+  },
+  정: {
+    essence: '어둠을 밝히는 등불이자 속으로 천 도씨 불꽃을 품은 용광로 기질로, 집중력과 사람 보는 눈썰미가 서릿발처럼 예리하구나.',
+    blindspot: '남들 앞에서는 예의 바르고 온화한 척하나, 네 가슴속엔 사람마다 점수 매기는 서슬 퍼런 감찰관 저울이 들어앉았구나! 한번 눈 밖에 난 사람은 표시도 안 내고 마음에서 지워버리면서 밤새 혼자 속앓이로 진기를 태우는구나.',
+    punch: '겉은 은은한 촛불인 척하나 속에는 칼 갈고 앉은 재판관이 따로 사는구나!',
+  },
+  무: {
+    essence: '넓은 대지와 태산처럼 묵직한 포용력과 중심축을 지녔으니, 웬만한 풍파에는 눈썹 하나 까딱하지 않는 배짱이 있구나.',
+    blindspot: '다 들어주는 척 고개는 끄덕이는데, 실은 네 머릿속 답안지는 애초에 바뀔 생각이 눈곱만큼도 없더구나! 변화의 타이밍이 코앞에 와도 익숙한 자리에서 뭉개다가 버스 떠난 뒤에야 손을 흔드는 둔중함이 가장 큰 병이렷다.',
+    punch: '묵직한 배포와 꽉 막힌 황소고집을 착각하지 마라, 이 사람아!',
+  },
+  기: {
+    essence: '알곡을 길러내는 기름진 전답(田畓)처럼 실속 있고 치밀하며 내 사람 챙기는 손길이 세심하구나.',
+    blindspot: '돌다리도 백 번 두드리다 결국 못 건너고 주저앉는 의심병과 잔걱정이 네 발목을 단단히 묶고 있구나! 아직 일어나지도 않은 일까지 미리 끌어다 밤잠을 설치며 기회를 남에게 넘겨주는 꼴이 훤히 보인다.',
+    punch: '신중한 척 자꾸 미루는 건 지혜가 아니라 겁먹은 자의 세련된 회피일 뿐이다!',
+  },
+  경: {
+    essence: '제련되기 전의 거친 무쇠이자 서슬 퍼런 도끼 기질로, 옳고 그름과 내 편 네 편을 단칼에 가르는 결단력이 매섭구나.',
+    blindspot: '그 시퍼런 칼날에 남도 베고 네 복도 베는구나! 빙빙 돌려 말하는 걸 못 참아 맞는 말만 골라 뼈를 찌르는데, 정작 사람 체면 살려주는 법을 몰라 옳은 일 해주고도 욕먹는 억울한 판을 스스로 자초하더구나.',
+    punch: '칼이 날카로울수록 칼집에 넣어둘 줄 알아야거늘, 너는 허구한 날 칼을 빼 들고 휘두르는구나!',
+  },
+  신: {
+    essence: '세공된 보석이자 정밀한 메스(수술칼) 기질로, 남들이 절대 못 보는 디테일과 허점을 단숨에 꿰뚫어 보는 안목이 탁월하구나.',
+    blindspot: '남의 티끌은 현미경처럼 잡아내면서 정작 네 자존심에 생채기 하나 나면 며칠 밤낮을 곱씹을 만큼 예민하구나! 기준만 하늘 끝까지 높여 놓고 완벽하지 않으면 시작조차 미루는 결벽증이 네 성장을 가로막고 있다.',
+    punch: '완벽하지 않으면 안 하겠다는 말은, 결국 실패가 두려워 아무것도 안 하겠다는 가장 고상한 핑계더구나!',
+  },
+  임: {
+    essence: '깊이를 알 수 없는 검푸른 큰 바다(大海)처럼 스케일이 크고 임기응변과 판 읽는 두뇌 회전이 비상하구나.',
+    blindspot: '속내를 열 길 물속처럼 감추고 여유 부리는 척하나, 머릿속 생각이 너무 많아 구상만 만리장성처럼 쌓아놓고 정작 몸은 안 움직이는 병이 있구나! 흐르는 물이 고이면 썩듯, 실행 없는 지략은 공상일 뿐이다.',
+    punch: '세상 이치 다 통달한 척 여유 부리다가 정작 네 발밑 둑 무너지는 줄 모르는구나!',
+  },
+  계: {
+    essence: '대지를 적시는 안개비이자 영감(靈感)의 물방울로, 상대의 숨소리와 눈빛만 보고도 속마음을 읽어내는 직관력이 소름 끼치도록 발달했구나.',
+    blindspot: '촉이 너무 예민해 안 읽어도 될 남의 감정 쓰레기까지 스펀지처럼 빨아들이니 네 영혼이 남아날 리가 있느냐! 밖에서는 생글생글 맞추고 집에 들어와 방문 닫는 순간 차갑게 방전되는 극단적 온도 차가 네 진기를 갉아먹는다.',
+    punch: '남의 속마음 꿰뚫어 보느라 정작 네 속 골병드는 줄도 모르는구나, 쯧!',
+  },
+};
+
+const ELEMENT_REMEDY_TIP: Record<FiveElement, string> = {
+  목: '기획·학습·새로운 시작·아침 기상 루틴·독서와 자격 설계(木 기운 보충)',
+  화: '표현·발표·대외 노출·속도감 있는 실행·땀 흘리는 유산소 운동(火 기운 보충)',
+  토: '부동산·기반 정착·신용 축적·루틴 고정·중재와 문서 계약 점검(土 기운 보충)',
+  금: '결단·손절 정리·재무 통제·규칙과 마감 준수·핵심 전문 기술 연마(金 기운 보충)',
+  수: '휴식과 수면 회복·장기 전략 수립·현금 유동성 확보·감정 거리두기(水 기운 보충)',
+};
+
+/**
+ * 외부 서버 혼잡(402/429/503)이나 오프라인 상황에서도 에러 0%, 비용 0원으로
+ * 만세력 원국 패킷 기반 8단계 초정밀 현묵 사주 감정서를 즉시 생성하는 마스터 엔진
+ */
+export function buildMasterEightStageReport(packet: SajuAnalysisPacket): string {
+  const { input, pillars, structure, interactions, daeunList, currentDaeun, seunList, solarTimeAudit, jieQiAudit } = packet;
+  const dayStemKo = pillars.day.stem.ko;
+  const stemRoast = STEM_CHARACTER_ROAST[dayStemKo] ?? STEM_CHARACTER_ROAST['갑'];
+  const tg = countTenGodGroups(packet);
+
+  const zeroElems = (['목', '화', '토', '금', '수'] as FiveElement[]).filter(
+    (e) => structure.rawCharCounts[e] === 0
+  );
+  const excessElems = (['목', '화', '토', '금', '수'] as FiveElement[]).filter(
+    (e) => structure.rawCharCounts[e] >= 3
+  );
+  const yongsinElems = structure.eokbuCandidates;
+
+  const allSpecials = Array.from(
+    new Set([
+      ...pillars.year.specialSinsal,
+      ...pillars.month.specialSinsal,
+      ...pillars.day.specialSinsal,
+      ...(pillars.hour?.specialSinsal ?? []),
+    ])
+  );
+
+  // 최다 십성 그룹 판별
+  const groupPairs: { label: string; val: number; roast: string }[] = [
+    {
+      label: '비겁(주체성·경쟁심·고집)',
+      val: tg.bigeop,
+      roast: '비겁 기운이 강해 남에게 지기 싫어하는 승부욕은 천하일품이나, 타협을 모르는 아집 때문에 내 복을 경쟁자와 나눠 갖거나 가까운 사람과 기 싸움을 벌이기 쉽구나.',
+    },
+    {
+      label: '식상(표현력·언변·판 뒤집기)',
+      val: tg.siksang,
+      roast: '식상 기운이 발달해 손재주·말재주·감각이 남다르고 틀에 박힌 잔소리를 죽기보다 싫어하나, 욱하는 말 한마디로 공든 탑을 무너뜨리거나 벌여만 놓고 수습을 못 하는 습성을 경계해야 한다.',
+    },
+    {
+      label: '재성(현실감각·재물욕·결과중심)',
+      val: tg.jaeseong,
+      roast: '재성 기운이 뚜렷해 돈 냄새와 현실적 실익을 귀신같이 포착하나, 눈앞의 성과와 계산에 급급해 정작 길게 가야 할 인연과 건강의 뿌리를 소홀히 하기 쉽더구나.',
+    },
+    {
+      label: '관성(책임감·체면·조직규율)',
+      val: tg.gwanseong,
+      roast: '관성 기운이 자리 잡아 책임감과 사회적 체면, 명분을 목숨처럼 여기나, 남의 시선이라는 감옥에 스스로를 가두고 과도한 압박감으로 속병을 키우기 딱 좋은 구조렷다.',
+    },
+    {
+      label: '인성(사고력·자격·수용성)',
+      val: tg.inseong,
+      roast: '인성 기운이 깊어 학문적 통찰과 생각의 깊이가 남다르나, 생각만 백 번 하고 행동은 미루는 게으른 완벽주의에 빠지면 모처럼 찾아온 실전 기회를 놓치기 십상이구나.',
+    },
+  ].sort((a, b) => b.val - a.val);
+
+  const topGroup = groupPairs[0];
+
+  // 배우자궁(일지) 및 이성운 진단
+  const spouseBranchTenGod = pillars.day.branchTenGod;
+  const spouseStarCount = input.gender === 'male' ? tg.jaeseong : tg.gwanseong;
+  const spouseStarName = input.gender === 'male' ? '재성(처성·이성운)' : '관성(부성·남편운)';
+
+  const lovePatternRoast =
+    spouseStarCount < 0.6
+      ? `원국 겉면에 ${spouseStarName} 기운이 희박하구나! 평소엔 연애나 결혼에 목매지 않는 척 쿨하게 굴면서도, 막상 한번 꽂히면 상대를 내 방식대로 통제하려 들거나 인연의 타이밍이 엇갈리기 쉽다.`
+      : spouseStarCount >= 2.8
+        ? `사주에 ${spouseStarName} 기운이 겹쳐 들어앉았구나! 주위에 스쳐 가는 인연과 시선은 끊이지 않으나, 정작 내 마음을 온전히 정착시키지 못하고 비교하거나 흔들리다 감정 소모를 겪기 쉬운 구조렷다.`
+        : `원국에 ${spouseStarName}의 뿌리가 적당히 자리 잡았으나, 일지 배우자궁이 [${pillars.day.branch.ko}(${spouseBranchTenGod}) · 12운성 ${pillars.day.twelveStage}] 자리에 놓여 있어 가까운 사이일수록 말투의 날을 거두지 않으면 애정이 기 싸움으로 변질되기 쉽구나.`;
+
+  // 재물·직업 진단
+  const careerFitRoast =
+    tg.gwanseong >= 1.8 && tg.inseong >= 1.2
+      ? '관인상생(官印相生)의 흐름이 살아 있으니 검증된 조직·공공·대기업·자격증·전문 라이선스 기반의 안정된 궤도에서 직함과 권한을 쥐었을 때 가장 큰 힘을 발휘하는 팔자다.'
+      : tg.siksang >= 1.6 && tg.jaeseong >= 1.4
+        ? '식상생재(食傷生財)의 물길이 트여 있으니 남이 시키는 반복 업무에 가둬두면 시들고, 네 기획력·언변·전문 기술로 직접 시장을 뚫고 성과급이나 내 사업·독립 수익을 만들 때 돈줄이 크게 열리는 구조다!'
+        : structure.supportScore >= 55
+          ? '일간 세력이 강해 내 주도권이 없는 허드렛일에는 오래 못 붙어 있는다. 초반에는 조직에서 실무 무기를 훔쳐 익히되, 결국 내 이름 석 자나 전문 특기로 독립적인 영역을 구축해야 직성이 풀릴 팔자로구나.'
+          : '일간 기운을 빼앗아 가는 바깥 일거리가 많은 구조니, 섣불리 빚내어 큰 판을 벌이기보다 확실한 시스템·조직·계약 구조 안에서 내 몫을 법적·제도적으로 지키는 전략이 훨씬 유리하다!';
+
+  // 전성기 대운 탐색
+  const goldenDaeuns = daeunList.filter(
+    (d) =>
+      yongsinElems.includes(d.stem.element) ||
+      yongsinElems.includes(d.branch.element)
+  );
+  const goldenText =
+    goldenDaeuns.length > 0
+      ? goldenDaeuns
+          .slice(0, 3)
+          .map((d) => `**${d.startAge}~${d.endAge}세 ${d.ganjiKo}(${d.ganjiHanja}) 대운**`)
+          .join(', ')
+      : daeunList
+          .slice(2, 5)
+          .map((d) => `**${d.startAge}~${d.endAge}세 ${d.ganjiKo}(${d.ganjiHanja}) 대운**`)
+          .join(', ');
+
+  const thisYear = seunList.find((s) => s.isThisYear) ?? seunList[1];
+  const nextYear = seunList.find((s) => thisYear && s.year === thisYear.year + 1);
+
+  return [
+    `## ① 만세력 검증 & 사주 원국 해부`,
+    `쯧… 내 신안(神眼)과 천문 만세력으로 네 팔자 여덟 글자를 한 치 오차 없이 발라내 보았다.`,
+    `• **확정 사주 원국:** ${pillars.year.ganjiKo}(${pillars.year.ganjiHanja})년 · ${pillars.month.ganjiKo}(${pillars.month.ganjiHanja})월 · **${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일** · ${pillars.hour ? `${pillars.hour.ganjiKo}(${pillars.hour.ganjiHanja})시` : '(출생시각 미상 · 삼주 간명)'}`,
+    `• **천문 절기 및 진태양시 교정:** 절입 기준(${jieQiAudit.prevJieName} ${jieQiAudit.prevJieKst}) 및 출생지(${solarTimeAudit.city.name}) 경도·균시차 보정(${solarTimeAudit.trueSolarOffsetMinutes >= 0 ? '+' : ''}${solarTimeAudit.trueSolarOffsetMinutes.toFixed(1)}분)을 거친 정밀 원국이다.`,
+    `• **격국 및 일간 세력:** 월지 정기 기준 **${structure.gyeokguk}**, 일간 강약은 **${structure.strengthLabel}(${structure.supportScore}점)** — [${structure.deukryeong ? '득령(O)' : '실령(X)'} · ${structure.deukji ? '득지(O)' : '실지(X)'} · ${structure.deukse ? '득세(O)' : '실세(X)'}] 구조로구나.`,
+    `• **오행 편중과 용신(用神) 처방:** 목(${structure.rawCharCounts.목})·화(${structure.rawCharCounts.화})·토(${structure.rawCharCounts.토})·금(${structure.rawCharCounts.금})·수(${structure.rawCharCounts.수}). ${zeroElems.length > 0 ? `원국 겉면에 **[${zeroElems.join(', ')}] 오행이 비어 있어(결핍)** 평소엔 무심한 척해도 결정적일 때 그 영역에 강하게 갈증을 느끼며, ` : ''}${excessElems.length > 0 ? `**[${excessElems.join(', ')}] 기운이 과다**하여 한쪽으로 치우친 성미를 다스려야 한다. ` : ''}네 사주의 균형을 잡는 핵심 약(억부용신 후보)은 **[${yongsinElems.join(' · ')}]** 기운이며, ${structure.johuNote}`,
+    ``,
+    `## ② 성격 팩트폭격 — 네가 왜 늘 같은 자리에서 부딪히는가`,
+    `허어, 이 사람아! 네 일간 **${dayStemKo}${pillars.day.stem.element}(${pillars.day.stem.hanja})**의 본성부터 똑바로 마주 보거라.`,
+    `• **타고난 기질의 빛:** ${stemRoast.essence}`,
+    `• **숨기려 해도 새어 나오는 그림자:** ${stemRoast.blindspot}`,
+    `• **십성 중심축 해부 (${topGroup.label}):** ${topGroup.roast}`,
+    `• **현묵의 직설 일침:** "${stemRoast.punch}"`,
+    ``,
+    `## ③ 연애 · 배우자궁 · 인간관계의 민낯`,
+    `사람 인연에서 왜 늘 비슷한 피로감이 반복되는지 네 **일지(배우자궁) ${pillars.day.branch.ko}(${pillars.day.branch.hanja} · ${spouseBranchTenGod})** 자리에 답이 다 적혀 있구나!`,
+    `• **인연 패턴 진단:** ${lovePatternRoast}`,
+    `• **합·충과 감정 기복:** 원국의 [${[...interactions.stemRelations, ...interactions.branchRelations].join(', ') || '독립적인 간지 배치'}] 작용으로 인해, 처음 가까워질 때의 온도와 갈등이 생겼을 때 문을 걸어 잠그는 온도 차가 크다. 상대가 내 마음을 알아서 읽어주길 바라는 무언의 시험을 당장 멈춰야 인연이 오래 간다.`,
+    `• **진짜 잘 맞는 사람:** 내 고집을 정면으로 꺾으려 드는 사람보다, 네 용신 기운인 **[${yongsinElems.join('·')}]** 성향처럼 감정 기복이 적고 현실적인 완충지대를 만들어 주는 상대가 진짜 귀인이다.`,
+    ``,
+    `## ④ 돈 · 직업 · 성공 전략 — 어디서 벌고 어디서 새는가`,
+    `재물과 밥줄은 열심히만 뛴다고 쥐어지는 게 아니라, 네 사주 그릇의 모양대로 담아야 새지 않는 법이다!`,
+    `• **천직과 커리어 판정:** ${careerFitRoast}`,
+    `• **돈이 새는 구멍 경계령:** ${tg.bigeop >= 2.2 ? '비겁이 강해 지인 동업·보증·체면치레 지출이나 남 말 듣고 뛰어든 단기 투자에서 돈이 빠져나가기 쉬우니 철저히 내 명의의 묶인 자산(문서·시스템)으로 잠가 두어라!' : tg.jaeseong < 0.7 ? '원국에 재성 글자가 약하니 일확천금 한 방을 노리면 백전백패다. 현금 흐름이 따박따박 찍히는 전문 파이프라인과 자동 저축 강제 시스템이 네 재물 부적이다!' : '돈을 버는 감각은 살아 있으나 기분파 지출이나 확증편향 투자로 번 돈을 한 번에 흔들 위험이 있으니 수익이 날 때일수록 현금 비중을 별도 금고에 떼어 놓거라!'}`,
+    ``,
+    `## ⑤ 10년 대운(大運) & 올해·내년 세운(歲運) 실전 타임라인`,
+    `사주 원국이 네가 타고난 자동차라면, 대운과 세운은 지금 달리고 있는 도로의 날씨다!`,
+    `• **현재 지나고 있는 대운:** ${currentDaeun ? `지금 너는 **${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.ganjiHanja}) 대운 [천간 ${currentDaeun.stemTenGod} / 지지 ${currentDaeun.branchTenGod} · 12운성 ${currentDaeun.twelveStage}]** 구간을 통과하고 있구나. ${yongsinElems.includes(currentDaeun.stem.element) || yongsinElems.includes(currentDaeun.branch.element) ? '네 용신 기운이 힘을 보태주는 시기이니 주저하며 미루던 승부수를 현실적인 계획 아래 과감히 실행에 옮길 때다!' : '무리하게 판을 벌려 외형을 키우기보다 내실을 다지고 불필요한 인간관계와 지출 누수를 솎아내며 실력을 비축해야 탈이 없는 구간이렷다.'}` : '초년 운세에서 대운 전환기를 지나고 있으니 기본기와 자격을 먼저 단단히 굳혀야 한다.'}`,
+    `• **인생 핵심 승부처(전성기 흐름):** 대운의 오행 물줄기를 대조해 보면 ${goldenText} 시기에 네 용신 기운이 강하게 뒷받침되며 사회적 성취와 자산의 체급이 한 단계 도약하는 흐름이 뚜렷하구나.`,
+    `• **당장 올해·내년 세운 흐름:** ${thisYear ? `올해 **${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.ganjiHanja} · ${thisYear.stemTenGod}/${thisYear.branchTenGod})** 운은 [${thisYear.stemTenGod}]의 기운이 전면에 작동하니 대외적 역할 변화와 문서·평판 관리를 빈틈없이 챙겨야 하며, ` : ''}${nextYear ? `이어지는 **${nextYear.year}년 ${nextYear.ganjiKo}(${nextYear.stemTenGod}/${nextYear.branchTenGod})**에는 올해 뿌린 씨앗이 결과물로 검증받는 해가 될 것이다.` : ''}`,
+    ``,
+    `## ⑥ 내 사주에서 가장 골치 아픈 아킬레스건 TOP 4`,
+    `1. **일간의 자기모순 (${pillars.day.ganjiKo}일주):** 겉으로는 이성적이고 쿨한 척하나 결정적 순간 자존심과 감정이 앞서 손해 보는 선택을 반복하기 쉽다.`,
+    `2. **오행 불균형 리스크:** ${zeroElems.length > 0 ? `[${zeroElems.join('·')}] 오행 결핍으로 인해 해당 영역에서 극단적 무관심 아니면 과도한 집착을 오가는 양면성을 조심하거라.` : `특정 오행과 [${topGroup.label}] 쪽으로 에너지가 쏠려 있어 번아웃과 과부하가 주기적으로 찾아온다.`}`,
+    `3. **합·충 작용 지뢰밭:** [${[...interactions.stemRelations, ...interactions.branchRelations].join(', ') || '일지·월지 기운 충돌 주의'}] — 환경이 바뀔 때마다 판을 통째로 엎고 싶은 충동을 다스리는 것이 평생의 숙제다.`,
+    `4. **신살(神殺)의 양날의 검:** [${allSpecials.join(', ') || '독립 자수성가 기운'}] — 평범한 틀에 갇히면 답답증을 느끼는 강한 에너지이니, 이를 남 탓이나 충동성으로 쓰지 말고 고도의 집중력과 전문성으로 승화시켜야 한다.`,
+    ``,
+    `## ⑦ 정통 명리학 vs 현대 실전 명리 vs 인터넷 속설 교차검증`,
+    `• **정통 고전 명리(자평진전·궁통보감) 시각 [근거 강도: 높음]:** 월령(${pillars.month.branch.ko})과 **${structure.gyeokguk}**의 성패, 그리고 계절 조후와 **[${yongsinElems.join('·')}]** 용신의 균형을 최우선으로 본다. 격국의 틀을 지키고 용신 오행을 보완할 때 발복한다는 논리가 가장 탄탄하다.`,
+    `• **현대 실전 상담 명리 시각 [근거 강도: 높음]:** 신강·신약이나 신살 이름에 겁먹지 말고, 네 사주의 강한 **[${topGroup.label}]** 에너지를 현대 직업 시장(전문직·기획·콘텐츠·기술·비즈니스)의 무기로 쓰는 것이 핵심이라 본다.`,
+    `• **인터넷 커뮤니티 사주 속설 [근거 강도: 낮음 — 맹신 금지!]:** 인터넷에서 흔히 떠도는 '${allSpecials[0] || '특정 일주'}가 있으면 팔자가 세다/망한다' 식의 공포 마케팅은 시대착오적 헛소리다! 옛날 농경사회에서나 흉살로 치부했지, 오늘날 경쟁 사회에서는 오히려 남다른 돌파력과 카리스마로 작동하니 단편적 속설에 절대 휘둘리지 마라.`,
+    ``,
+    `## ⑧ 현묵의 최종 처방전 & 한 줄 요약 부적`,
+    `네 팔자의 병(病)을 알았으니 이제 당장 오늘부터 실천할 약(藥) 다섯 가지를 일러주마!`,
+    `1. **개운(開運) 제1원칙:** 네 사주의 부족한 숨통을 틔워 주는 **${yongsinElems.map((e) => ELEMENT_REMEDY_TIP[e]).join(' / ')}** 습관을 일상에 박아 넣어라.`,
+    `2. **관계의 기술:** 가까운 사람에게 맞는 말로 뼈 때려 이기려 하지 마라. 말 한마디를 삼키면 천 냥 빚을 막고 귀인이 남는다.`,
+    `3. **재물 방어선:** 감정이 들뜬 날이나 자존심이 상한 날에는 절대 큰 결제·투자·이직 도장을 찍지 말고 최소 사흘을 묵혀라.`,
+    `4. **에너지 관리:** 머릿속 시뮬레이션이 3일을 넘기면 독이 된다. 완벽하지 않아도 일단 작게 쪼개어 몸부터 움직여라.`,
+    `5. **공망(${packet.gongmangByDay}) 활용법:** 비어 있는 기운을 억지로 채우려 집착하지 말고, 오히려 비워냄과 장기적 안목으로 다스릴 때 전화위복이 된다.`,
+    ``,
+    `> 💥 최종 뼈 때리기: "${stemRoast.punch}"`,
+  ].join('\n');
+}
+
+/**
+ * 후속 티키타카 대화 질문에 대해 외부 서버 장애(402/503) 시에도
+ * 의뢰인의 확정 사주 원국·대운·세운을 근거로 즉답하는 현묵 도사 로컬 대화 엔진
+ */
+export function buildMasterFollowupReply(
+  packet: SajuAnalysisPacket,
+  question: string
+): string {
+  const q = question || '';
+  const { pillars, structure, currentDaeun, seunList, interactions } = packet;
+  const tg = countTenGodGroups(packet);
+  const yongsin = structure.eokbuCandidates.join('·');
+  const thisYear = seunList.find((s) => s.isThisYear) ?? seunList[1];
+  const stemRoast = STEM_CHARACTER_ROAST[pillars.day.stem.ko] ?? STEM_CHARACTER_ROAST['갑'];
+
+  if (/연애|결혼|남자|여자|이성|배우자|궁합|이별|썸|사랑|애인/.test(q)) {
+    return [
+      `쯧… 결국 사람 인연과 연애 문제로 속이 시커멓게 타들어 가고 있었구나!`,
+      `네 사주의 배우자궁인 **일지 ${pillars.day.branch.ko}(${pillars.day.branch.hanja} · ${pillars.day.branchTenGod})** 자리와 [${[...interactions.branchRelations].slice(0, 2).join(', ') || '독립 기운'}] 흐름을 대조해 보면, 너는 처음엔 다 맞춰줄 것처럼 굴다가도 내 기준에 어긋나면 속으로 점수를 깎고 한순간에 문을 닫아버리는 버릇이 인연을 꼬이게 만든다.`,
+      `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}** 흐름에서는 외로움이나 오기로 급하게 잡은 인연은 독이 되기 쉬우니, 화려한 말발보다 감정 기복이 적고 네 용신 기운(**${yongsin}**)처럼 묵직하게 완충해 주는 사람을 골라야 평안하렷다!`,
+      `명심하거라, 상대가 내 속마음을 알아서 맞춰주길 바라는 시험을 멈추는 날 비로소 진짜 인연이 남는 법이다!`,
+    ].join('\n\n');
+  }
+
+  if (/돈|재물|부자|이직|취업|사업|직장|승진|투자|주식|코인|연봉|금전/.test(q)) {
+    return [
+      `허어, 돈줄과 밥줄, 움직여야 할 때가 궁금하단 말이렷다!`,
+      `네 사주는 **${structure.gyeokguk} · ${structure.strengthLabel}(${structure.supportScore}점)** 구조라, ${tg.siksang >= 1.5 ? '남이 시키는 틀에 박힌 일만 하면 병이 나고 네 전문 기술과 기획력·언변으로 직접 성과를 만들어낼 때 재물복이 크게 터진다.' : '감정적으로 직장을 박차고 나오거나 무리하게 레버리지를 쓰기보다, 확실한 자격·문서·시스템 안에서 권한을 넓혀 갈 때 돈이 차곡차곡 쌓이는 그릇이다.'}`,
+      `올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '세운'}**에는 성급하게 판을 다 엎는 묻지마 퇴사나 단기 투기는 금물이며, 이직·확장을 노린다면 철저히 계약 조건과 실익 문서를 먼저 손에 쥔 뒤 움직여야 뒤탈이 없다!`,
+      `내 공수 똑바로 새겨라 — 네 용신인 **[${yongsin}]** 기운처럼 차갑게 계산하고 묶어 둔 돈만이 진짜 네 재산으로 남는다!`,
+    ].join('\n\n');
+  }
+
+  if (/대운|전성기|언제|올해|내년|운세|세운|말년|시기|타이밍/.test(q)) {
+    const best = packet.daeunList.filter(
+      (d) =>
+        structure.eokbuCandidates.includes(d.stem.element) ||
+        structure.eokbuCandidates.includes(d.branch.element)
+    );
+    const bestLabel =
+      best.length > 0
+        ? best.slice(0, 2).map((d) => `${d.startAge}~${d.endAge}세(${d.ganjiKo} 대운)`).join(', ')
+        : packet.daeunList.slice(2, 4).map((d) => `${d.startAge}~${d.endAge}세(${d.ganjiKo} 대운)`).join(', ');
+
+    return [
+      `허어… 네 인생의 큰 물줄기가 언제 트이는지 기어이 끝까지 짚어 보려 하는구나!`,
+      `지금 네가 지나는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '현재 대운'}**은 내실과 무기를 벼리는 구간이고, 사주의 억부용신(**${yongsin}**) 물길이 가장 힘차게 들어오는 핵심 승부처는 **${bestLabel}** 시기다!`,
+      `당장 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo} · ${thisYear.stemTenGod})` : '세운'}** 운기가 네 원국을 자극하고 있으니, 운이 오기만 팔짱 끼고 기다리지 말고 올해 하반기부터 전문 자격과 현금 실탄을 미리 장전해 두거라.`,
+      `대운이 밀어줄 때 준비된 자는 파도를 타고 날아오르나, 준비 없는 자는 그 파도에 휩쓸리는 법이란 말이다!`,
+    ].join('\n\n');
+  }
+
+  if (/성격|약점|단점|멘탈|고집|문제|패줘|팩폭/.test(q)) {
+    return [
+      `하하, 제 발로 회초리를 더 세게 쳐 달라고 들어오다니 배짱 한번 두둑하구나!`,
+      `네 **${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일주**에서 제일 답 없는 급소는 바로 이것이다 — ${stemRoast.blindspot}`,
+      `게다가 **${structure.strengthLabel}(${structure.supportScore}점)** 기운까지 겹쳐 있으니, 머릿속으로는 무엇이 정답인지 훤히 알면서도 막상 자존심이 건드려지면 오기와 감정으로 판을 흔들어 놓는 자기모순이 네 발목을 잡는다!`,
+      `뼈에 새겨라: "${stemRoast.punch}" 오늘부터 이 버릇 하나만 꺾어도 네 인생 난이도가 절반으로 줄어들 것이다!`,
+    ].join('\n\n');
+  }
+
+  return [
+    `허어, 네가 물은 "${q.slice(0, 36)}${q.length > 36 ? '…' : ''}" 문제 말이지? 내 만세력 원국과 대운을 대조해 단칼에 일러주마!`,
+    `네 **${pillars.day.ganjiKo}일주(${structure.gyeokguk} · ${structure.strengthLabel})** 구조와 현재 **${currentDaeun ? `${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '운의 흐름'}**을 비추어 보면, 지금 조급하게 감정이나 체면으로 밀어붙이면 손해가 따르고 네 용신 오행인 **[${yongsin}]** 방향(철저한 실익 점검과 호흡 조절)으로 한 박자 늦춰 잡아야 승산이 확실히 선다.`,
+    `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 남의 말이나 허울 좋은 명분에 흔들리지 말고, 문서와 데이터로 확인된 길만 밟아 나가거라.`,
+    `내 눈은 못 속인다 — 조급증만 내려놓으면 결국 네 뜻대로 판을 거머쥘 수 있으니 정신 똑바로 차리고 움직이거라!`,
+  ].join('\n\n');
+}

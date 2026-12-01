@@ -10,7 +10,7 @@
 
 | 구분 | 경로 / 다운로드 링크 | 비고 |
 | :--- | :--- | :--- |
-| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.1.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 10`, `3.1.0`, `targetSdk: 36`) |
+| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.2.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 11`, `3.2.0`, `targetSdk: 36`) |
 | **업로드 서명 키스토어 (백업 필수)** | `c:\agy\sajuai\keystore\sajuai-release.jks` | Alias: `sajuai-upload` / 상세 비밀번호: `keystore/keystore-info.txt` |
 
 ### 📝 출시 노트 (버전 1.0.0 — 복사해서 붙여넣기)
