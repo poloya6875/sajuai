@@ -51,6 +51,13 @@ import {
   initDivinationAds,
   showNativeDivinationVideoAd,
 } from './src/services/adService';
+import {
+  loadRecentSajuSlots,
+  removeRecentSajuSlot,
+  SavedSajuSlot,
+  upsertRecentSajuSlot,
+} from './src/services/recentSajuStorage';
+import { GameIntroAndLobby } from './src/components/GameIntroAndLobby';
 import { AnimeDialogueStage, HyunmukMood } from './src/components/AnimeDialogueStage';
 import { VoicePromptBar } from './src/components/VoicePromptBar';
 import { BirthInputCard } from './src/components/BirthInputCard';
@@ -127,6 +134,13 @@ function buildCompactSajuSummaryForChat(p: SajuAnalysisPacket): string {
 export default function App() {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
+  // 게임 인트로 & 타이틀 첫 화면(PRESS START + 최근 5개 사주 슬롯) 상태
+  const [screenMode, setScreenMode] = useState<'intro_lobby' | 'shrine_main'>('intro_lobby');
+  const [lobbyInitialPhase, setLobbyInitialPhase] = useState<
+    'studio_logo' | 'cinematic_video' | 'game_title'
+  >('studio_logo');
+  const [recentSlots, setRecentSlots] = useState<SavedSajuSlot[]>([]);
+
   // 대화형 출생 정보 수집 & 사주 원국 상태
   const [draft, setDraft] = useState<DraftBirthState>({});
   const [packet, setPacket] = useState<SajuAnalysisPacket | null>(null);
@@ -184,25 +198,13 @@ export default function App() {
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
 
-        const aiConf = await getSavedAiConfig();
+        const [aiConf, savedSlots] = await Promise.all([
+          getSavedAiConfig(),
+          loadRecentSajuSlots(),
+        ]);
         setActiveProvider(aiConf.activeProvider);
         setProviderKeys(aiConf.keys);
-
-        if (voiceOn && Platform.OS !== 'web') {
-          setActiveVoiceMsgId('opening-1');
-          setVoicePhase('playing');
-          void speakHyunmukLine(OPENING_LINE, {
-            clipId: 'opening',
-            onStart: () => {
-              setActiveVoiceMsgId('opening-1');
-              setVoicePhase('playing');
-            },
-            onDone: () => {
-              setActiveVoiceMsgId((cur) => (cur === 'opening-1' ? null : cur));
-              setVoicePhase('idle');
-            },
-          });
-        }
+        setRecentSlots(savedSlots);
       } catch (err) {
         console.warn('Init warning:', err);
       }
@@ -297,6 +299,8 @@ export default function App() {
         },
       });
       setRoastMarkdown(resultMd);
+      const updatedSlots = await upsertRecentSajuSlot(computedPacket, resultMd);
+      setRecentSlots(updatedSlots);
       setMood('roast');
       setShakeTrigger((n) => n + 1);
     } catch (e: unknown) {
@@ -312,6 +316,7 @@ export default function App() {
     setStageCollapsed(true); // 결과 확인 시 상단 박스를 슬림 미니 바로 자동 접어 스크롤 시야 확보
     setShowFullSheet(true);
     setQuickChips(FOLLOWUP_CHIPS);
+    void upsertRecentSajuSlot(computed).then(setRecentSlots);
 
     const preview = buildInstantRoastPreview(computed);
     const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
@@ -513,9 +518,83 @@ export default function App() {
     }
   };
 
+  const handlePressStartNewFromLobby = () => {
+    setScreenMode('shrine_main');
+    setDraft({});
+    setPacket(null);
+    setStageCollapsed(false);
+    setRoastMarkdown('');
+    setAiError(null);
+    setMood('idle');
+    setQuickChips(STARTER_CHIPS);
+    const openId = `opening-${Date.now()}`;
+    setMessages([
+      {
+        id: openId,
+        sender: 'hyunmuk',
+        text: OPENING_LINE,
+        clipId: 'opening',
+        mood: 'idle',
+      },
+    ]);
+    setSpotlightLine(
+      '“쯧… 문지방 넘기도 전부터 네 어깨 위에 내려앉은 한숨이 먼저 보이는구나. 생년월일시부터 똑바로 고해 봐라!”'
+    );
+    if (voiceEnabled) {
+      triggerVoiceForMessage(openId, OPENING_LINE, 'opening');
+    }
+  };
+
+  const handleSelectSlotFromLobby = async (slot: SavedSajuSlot) => {
+    setScreenMode('shrine_main');
+    setDraft({});
+    setAiError(null);
+
+    const summaryText = `${slot.birthSummary} 사주 다시 열람`;
+    setMessages([{ id: `usr-slot-${Date.now()}`, sender: 'user', text: summaryText }]);
+
+    // 이미 본 사주 슬롯(저장된 감정서 존재)은 세이브 파일처럼 광고·대기 없이 0초 즉시 복원!
+    if (!slot.isPresetDemo && slot.cachedMarkdown) {
+      try {
+        const computed = calculatePrecisionSaju(slot.input);
+        setRoastMarkdown(slot.cachedMarkdown);
+        revealComputedDivination(computed);
+        return;
+      } catch {
+        // 예외 시 일반 풀이로 전환
+      }
+    }
+
+    await lockInSajuAndRoast(slot.input);
+  };
+
+  const handleGoTitleLobby = () => {
+    void stopAllVoice();
+    setLobbyInitialPhase('game_title');
+    setScreenMode('intro_lobby');
+  };
+
   const statusBadgeText = packet
     ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주 · ${packet.structure.gyeokguk} · ${packet.structure.strengthLabel}`
     : formatDraftStatusBadge(draft);
+
+  if (screenMode === 'intro_lobby') {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <StatusBar style="light" />
+        <GameIntroAndLobby
+          recentSlots={recentSlots}
+          initialPhase={lobbyInitialPhase}
+          onPressStartNew={handlePressStartNewFromLobby}
+          onSelectSlot={(slot) => void handleSelectSlotFromLobby(slot)}
+          onDeleteSlot={async (slotId) => {
+            const next = await removeRecentSajuSlot(slotId);
+            setRecentSlots(next);
+          }}
+        />
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea}>
@@ -540,6 +619,7 @@ export default function App() {
               onOpenManualModal={() => setShowManualModal(true)}
               onOpenAiSettingsModal={() => setShowAiSettingsModal(true)}
               onResetSession={handleResetSession}
+              onGoTitleLobby={handleGoTitleLobby}
               compactMode={Boolean(packet)}
               collapsed={stageCollapsed}
               onToggleCollapse={() => setStageCollapsed((v) => !v)}

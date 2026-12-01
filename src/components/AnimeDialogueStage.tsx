@@ -36,6 +36,7 @@ interface Props {
   onOpenManualModal: () => void;
   onOpenAiSettingsModal: () => void;
   onResetSession: () => void;
+  onGoTitleLobby?: () => void;
   compactMode?: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -68,6 +69,7 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   onOpenManualModal,
   onOpenAiSettingsModal,
   onResetSession,
+  onGoTitleLobby,
   compactMode = false,
   collapsed = false,
   onToggleCollapse,
@@ -246,6 +248,21 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               <Text style={styles.menuActionSub}>새 사주 보기</Text>
             </TouchableOpacity>
           </View>
+
+          {onGoTitleLobby && (
+            <TouchableOpacity
+              style={styles.menuLobbyBtn}
+              onPress={() => {
+                setMenuOpen(false);
+                onGoTitleLobby();
+              }}
+              activeOpacity={0.82}
+            >
+              <Text style={styles.menuLobbyBtnText}>
+                🏠 첫 타이틀 화면으로 (최근 본 5개 사주 목록)
+              </Text>
+            </TouchableOpacity>
+          )}
         </View>
       </Pressable>
     </Modal>
@@ -522,6 +539,19 @@ const styles = StyleSheet.create({
     color: '#94A3B8',
     fontSize: 10.5,
     fontWeight: '600',
+  },
+  menuLobbyBtn: {
+    backgroundColor: '#191522',
+    borderRadius: 10,
+    paddingVertical: 9,
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.45)',
+    alignItems: 'center',
+  },
+  menuLobbyBtnText: {
+    color: '#E2E8F0',
+    fontSize: 12,
+    fontWeight: '800',
   },
   collapsedBar: {
     width: '100%',
