@@ -9,6 +9,8 @@ import {
   Animated,
   Easing,
   Platform,
+  Modal,
+  Pressable,
 } from 'react-native';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
@@ -32,6 +34,7 @@ interface Props {
   shakeTrigger: number;
   onToggleVoice: () => void;
   onOpenManualModal: () => void;
+  onOpenAiSettingsModal: () => void;
   onResetSession: () => void;
   compactMode?: boolean;
   collapsed?: boolean;
@@ -63,11 +66,13 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   shakeTrigger,
   onToggleVoice,
   onOpenManualModal,
+  onOpenAiSettingsModal,
   onResetSession,
   compactMode = false,
   collapsed = false,
   onToggleCollapse,
 }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
   const [floatAnim] = useState(() => new Animated.Value(0));
   const [ringRotate] = useState(() => new Animated.Value(0));
   const [emberAnim] = useState(() => new Animated.Value(0));
@@ -76,7 +81,6 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   const [wave2] = useState(() => new Animated.Value(0.8));
   const [wave3] = useState(() => new Animated.Value(0.5));
 
-  // 캐릭터 숨쉬기(부유) + 황금 혼천의 링 회전 + 불꽃 파티클 루프
   useEffect(() => {
     const floatLoop = Animated.loop(
       Animated.sequence([
@@ -131,7 +135,6 @@ export const AnimeDialogueStage: React.FC<Props> = ({
     };
   }, [emberAnim, floatAnim, ringRotate]);
 
-  // 팩폭 대사 타격감 화면 흔들림(Screen Shake) 연출
   useEffect(() => {
     if (shakeTrigger <= 0) return;
     Animated.sequence([
@@ -143,7 +146,6 @@ export const AnimeDialogueStage: React.FC<Props> = ({
     ]).start();
   }, [shakeAnim, shakeTrigger]);
 
-  // 음성 발화(TTS) 중 보이스 이퀄라이저 파동 애니메이션
   useEffect(() => {
     if (!isSpeaking) {
       wave1.setValue(0.3);
@@ -189,135 +191,180 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   const moodMeta = MOOD_LABELS[mood];
   const stageMinHeight = compactMode ? 220 : 284;
 
-  // 접힘 모드: 사주 풀이 스크롤 시 화면을 가리지 않도록 1줄 슬림 미니 바로 축소
+  // 삼점/통합 메뉴 팝오버 ("출생정보 | AI설정 | 리셋")
+  const renderTopMenuModal = () => (
+    <Modal
+      visible={menuOpen}
+      transparent
+      animationType="fade"
+      onRequestClose={() => setMenuOpen(false)}
+    >
+      <Pressable style={styles.menuBackdrop} onPress={() => setMenuOpen(false)}>
+        <View style={styles.menuCard}>
+          <Text style={styles.menuHeaderLabel}>신당 메뉴 — 출생정보 | AI설정 | 리셋</Text>
+          <View style={styles.menuRowGrid}>
+            <TouchableOpacity
+              style={styles.menuActionBtn}
+              onPress={() => {
+                setMenuOpen(false);
+                onOpenManualModal();
+              }}
+              activeOpacity={0.82}
+            >
+              <Text style={styles.menuActionIcon}>📋</Text>
+              <Text style={styles.menuActionTitle}>출생정보</Text>
+              <Text style={styles.menuActionSub}>수동 입력·수정</Text>
+            </TouchableOpacity>
+
+            <View style={styles.menuDividerV} />
+
+            <TouchableOpacity
+              style={styles.menuActionBtn}
+              onPress={() => {
+                setMenuOpen(false);
+                onOpenAiSettingsModal();
+              }}
+              activeOpacity={0.82}
+            >
+              <Text style={styles.menuActionIcon}>🤖</Text>
+              <Text style={styles.menuActionTitle}>AI설정</Text>
+              <Text style={styles.menuActionSub}>내 AI 모델 연동</Text>
+            </TouchableOpacity>
+
+            <View style={styles.menuDividerV} />
+
+            <TouchableOpacity
+              style={styles.menuActionBtn}
+              onPress={() => {
+                setMenuOpen(false);
+                onResetSession();
+              }}
+              activeOpacity={0.82}
+            >
+              <Text style={styles.menuActionIcon}>🔄</Text>
+              <Text style={[styles.menuActionTitle, { color: '#FDA4AF' }]}>리셋</Text>
+              <Text style={styles.menuActionSub}>새 사주 보기</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Pressable>
+    </Modal>
+  );
+
+  // 접힘 모드 (결과 확인 시): 왼쪽 [현묵 + 음성 웨이브 + 넓은 일주/격국 표시] | 오른쪽 ["메뉴 | 음성 | 펼치기"]
   if (collapsed) {
     return (
-      <View
-        style={[
-          styles.collapsedBar,
-          mood === 'roast' && styles.collapsedBarRoast,
-        ]}
-      >
-        <TouchableOpacity
-          style={styles.collapsedLeft}
-          onPress={onToggleCollapse}
-          activeOpacity={0.8}
+      <>
+        {renderTopMenuModal()}
+        <View
+          style={[
+            styles.collapsedBar,
+            mood === 'roast' && styles.collapsedBarRoast,
+          ]}
         >
-          <Image
-            source={MOOD_IMAGES[mood]}
-            style={[
-              styles.collapsedAvatar,
-              { borderColor: moodMeta.color },
-            ]}
-          />
-          <View style={styles.collapsedTextCol}>
-            <View style={styles.collapsedTitleRow}>
-              <Text style={styles.collapsedName}>현묵(玄墨)</Text>
-              {isPreparingVoice && !isSpeaking && (
-                <Text style={styles.preparingMiniTag}>⏳ 음성 준비중</Text>
-              )}
-              {isSpeaking && (
-                <View style={styles.miniEqWrap}>
-                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave1 }] }]} />
-                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave2 }] }]} />
-                  <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave3 }] }]} />
-                </View>
-              )}
+          <TouchableOpacity
+            style={styles.collapsedLeft}
+            onPress={onToggleCollapse}
+            activeOpacity={0.8}
+          >
+            <Image
+              source={MOOD_IMAGES[mood]}
+              style={[styles.collapsedAvatar, { borderColor: moodMeta.color }]}
+            />
+            <View style={styles.collapsedTextCol}>
+              <View style={styles.collapsedTitleRow}>
+                <Text style={styles.collapsedName}>현묵(玄墨)</Text>
+                {isPreparingVoice && !isSpeaking && (
+                  <Text style={styles.preparingMiniTag}>⏳ 준비중</Text>
+                )}
+                {isSpeaking && (
+                  <View style={styles.miniEqWrap}>
+                    <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave1 }] }]} />
+                    <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave2 }] }]} />
+                    <Animated.View style={[styles.miniEqBar, { transform: [{ scaleY: wave3 }] }]} />
+                  </View>
+                )}
+              </View>
+              <Text style={styles.collapsedSub} numberOfLines={2}>
+                {statusBadgeText}
+              </Text>
             </View>
-            <Text style={styles.collapsedSub} numberOfLines={1}>
-              {statusBadgeText}
-            </Text>
-          </View>
-        </TouchableOpacity>
-
-        <View style={styles.collapsedBtnRow}>
-          <TouchableOpacity
-            style={[styles.miniHudBtn, voiceEnabled && styles.hudBtnVoiceOn]}
-            onPress={onToggleVoice}
-            activeOpacity={0.8}
-          >
-            <Text style={[styles.miniHudBtnText, voiceEnabled && { color: '#F3CF7A' }]}>
-              {voiceEnabled ? '🔊' : '🔇'}
-            </Text>
           </TouchableOpacity>
 
-          <TouchableOpacity
-            style={styles.miniHudBtn}
-            onPress={onOpenManualModal}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.miniHudBtnText}>📋</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.miniHudBtn}
-            onPress={onResetSession}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.miniHudBtnText}>🔄</Text>
-          </TouchableOpacity>
-
-          {onToggleCollapse && (
+          <View style={styles.collapsedBtnRow}>
             <TouchableOpacity
-              style={styles.expandBtn}
-              onPress={onToggleCollapse}
+              style={styles.miniHudBtn}
+              onPress={() => setMenuOpen(true)}
               activeOpacity={0.8}
             >
-              <Text style={styles.expandBtnText}>▼ 현묵 펼치기</Text>
+              <Text style={styles.miniHudBtnText}>⋮ 메뉴</Text>
             </TouchableOpacity>
-          )}
+
+            <TouchableOpacity
+              style={[styles.miniHudBtn, voiceEnabled && styles.hudBtnVoiceOn]}
+              onPress={onToggleVoice}
+              activeOpacity={0.8}
+            >
+              <Text style={[styles.miniHudBtnText, voiceEnabled && { color: '#F3CF7A' }]}>
+                {voiceEnabled ? '🔊 음성' : '🔇 무음'}
+              </Text>
+            </TouchableOpacity>
+
+            {onToggleCollapse && (
+              <TouchableOpacity
+                style={styles.expandBtn}
+                onPress={onToggleCollapse}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.expandBtnText}>▼ 펼치기</Text>
+              </TouchableOpacity>
+            )}
+          </View>
         </View>
-      </View>
+      </>
     );
   }
 
+  // 펼침 모드 상단 바: "메뉴 | 음성 | [ 현묵 사주 풀이 ] | 접기"
   return (
-    <Animated.View
-      style={[
-        styles.stageContainer,
-        { minHeight: stageMinHeight, transform: [{ translateX: shakeAnim }] },
-        mood === 'roast' && styles.stageRoastBorder,
-      ]}
-    >
-      <ImageBackground source={IMG_BG} style={styles.bgImage} resizeMode="cover">
-        {/* 어두운 비네팅 오버레이 */}
-        <View style={styles.vignetteOverlay} />
+    <>
+      {renderTopMenuModal()}
+      <Animated.View
+        style={[
+          styles.stageContainer,
+          { minHeight: stageMinHeight, transform: [{ translateX: shakeAnim }] },
+          mood === 'roast' && styles.stageRoastBorder,
+        ]}
+      >
+        <ImageBackground source={IMG_BG} style={styles.bgImage} resizeMode="cover">
+          <View style={styles.vignetteOverlay} />
 
-        {/* 상단 HUD 컨트롤 바 */}
-        <View style={styles.hudTopBar}>
-          <View style={styles.statusChip}>
-            <View style={[styles.moodDot, { backgroundColor: moodMeta.color }]} />
-            <Text style={styles.statusChipText} numberOfLines={1}>
-              {statusBadgeText}
-            </Text>
-          </View>
+          {/* 깔끔하게 정리된 상단 HUD: 메뉴 | 음성 | [ 현묵 사주 풀이 ] | 접기 */}
+          <View style={styles.hudTopBar}>
+            <TouchableOpacity
+              style={styles.hudBtn}
+              onPress={() => setMenuOpen(true)}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.hudBtnText}>⋮ 메뉴</Text>
+            </TouchableOpacity>
 
-          <View style={styles.hudBtnRow}>
             <TouchableOpacity
               style={[styles.hudBtn, voiceEnabled && styles.hudBtnVoiceOn]}
               onPress={onToggleVoice}
               activeOpacity={0.8}
             >
               <Text style={[styles.hudBtnText, voiceEnabled && { color: '#F3CF7A' }]}>
-                {voiceEnabled ? '🔊 음성ON' : '🔇 OFF'}
+                {voiceEnabled ? '🔊 음성' : '🔇 무음'}
               </Text>
             </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.hudBtn}
-              onPress={onOpenManualModal}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.hudBtnText}>📋 수동</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.hudBtn}
-              onPress={onResetSession}
-              activeOpacity={0.8}
-            >
-              <Text style={styles.hudBtnText}>🔄 리셋</Text>
-            </TouchableOpacity>
+            <View style={styles.centerTitlePlaque}>
+              <View style={[styles.moodDot, { backgroundColor: moodMeta.color }]} />
+              <Text style={styles.centerTitleText} numberOfLines={1}>
+                현묵 사주 풀이
+              </Text>
+            </View>
 
             {onToggleCollapse && (
               <TouchableOpacity
@@ -329,93 +376,153 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               </TouchableOpacity>
             )}
           </View>
-        </View>
 
-        {/* 중앙 회전하는 황금 천문 혼천의 링 이펙트 */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.celestialRing,
-            compactMode && { width: 170, height: 170, top: 28 },
-            { transform: [{ rotate: spinDeg }] },
-            mood === 'roast' && { borderColor: 'rgba(255, 51, 88, 0.55)' },
-          ]}
-        >
-          <View style={styles.celestialInnerRing} />
-        </Animated.View>
-
-        {/* 떠오르는 붉은 불꽃 파티클 */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.emberDot,
-            { left: '22%', bottom: 30, opacity: emberOpacity, transform: [{ translateY: emberTranslateY }] },
-          ]}
-        />
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.emberDot,
-            { right: '20%', bottom: 45, backgroundColor: '#F3CF7A', opacity: emberOpacity, transform: [{ translateY: emberTranslateY }] },
-          ]}
-        />
-
-        {/* 살아 움직이는 현묵 도사 캐릭터 포트레이트 */}
-        <Animated.View
-          pointerEvents="none"
-          style={[
-            styles.characterWrap,
-            { transform: [{ translateY: floatAnim }] },
-          ]}
-        >
-          <Image
-            source={MOOD_IMAGES[mood]}
+          <Animated.View
+            pointerEvents="none"
             style={[
-              styles.characterImg,
-              compactMode && { width: 156, height: 156, borderRadius: 78 },
-              mood === 'roast' && styles.characterImgRoast,
-              isAnalyzing && styles.characterImgAnalyzing,
+              styles.celestialRing,
+              compactMode && { width: 170, height: 170, top: 28 },
+              { transform: [{ rotate: spinDeg }] },
+              mood === 'roast' && { borderColor: 'rgba(255, 51, 88, 0.55)' },
             ]}
-            resizeMode="cover"
+          >
+            <View style={styles.celestialInnerRing} />
+          </Animated.View>
+
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.emberDot,
+              {
+                left: '22%',
+                bottom: 30,
+                opacity: emberOpacity,
+                transform: [{ translateY: emberTranslateY }],
+              },
+            ]}
           />
-        </Animated.View>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.emberDot,
+              {
+                right: '20%',
+                bottom: 45,
+                backgroundColor: '#F3CF7A',
+                opacity: emberOpacity,
+                transform: [{ translateY: emberTranslateY }],
+              },
+            ]}
+          />
 
-        {/* 하단 비주얼 노벨 네임플레이트 & 실시간 대사 자막 바 */}
-        <View style={styles.vnCaptionPlate}>
-          <View style={styles.vnNameRow}>
-            <View style={styles.vnNameBadge}>
-              <Text style={styles.vnNameText}>현묵 (玄墨)</Text>
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.characterWrap,
+              { transform: [{ translateY: floatAnim }] },
+            ]}
+          >
+            <Image
+              source={MOOD_IMAGES[mood]}
+              style={[
+                styles.characterImg,
+                compactMode && { width: 156, height: 156, borderRadius: 78 },
+                mood === 'roast' && styles.characterImgRoast,
+                isAnalyzing && styles.characterImgAnalyzing,
+              ]}
+              resizeMode="cover"
+            />
+          </Animated.View>
+
+          <View style={styles.vnCaptionPlate}>
+            <View style={styles.vnNameRow}>
+              <View style={styles.vnNameBadge}>
+                <Text style={styles.vnNameText}>현묵 (玄墨)</Text>
+              </View>
+              <Text style={[styles.vnMoodTag, { color: moodMeta.color }]} numberOfLines={1}>
+                • {statusBadgeText}
+              </Text>
+
+              {isPreparingVoice && !isSpeaking && (
+                <View style={styles.equalizerWrap}>
+                  <Text style={styles.speakingLabel}>⏳ 조율 중</Text>
+                </View>
+              )}
+
+              {isSpeaking && (
+                <View style={styles.equalizerWrap}>
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave1 }] }]} />
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave2 }] }]} />
+                  <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave3 }] }]} />
+                  <Text style={styles.speakingLabel}>발화 중</Text>
+                </View>
+              )}
             </View>
-            <Text style={[styles.vnMoodTag, { color: moodMeta.color }]}>
-              • {moodMeta.text}
+
+            <Text style={styles.vnSpotlightText} numberOfLines={2}>
+              {latestSpotlightLine}
             </Text>
-
-            {isPreparingVoice && !isSpeaking && (
-              <View style={styles.equalizerWrap}>
-                <Text style={styles.speakingLabel}>⏳ 음성 조율 중</Text>
-              </View>
-            )}
-
-            {isSpeaking && (
-              <View style={styles.equalizerWrap}>
-                <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave1 }] }]} />
-                <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave2 }] }]} />
-                <Animated.View style={[styles.eqBar, { transform: [{ scaleY: wave3 }] }]} />
-                <Text style={styles.speakingLabel}>발화 중</Text>
-              </View>
-            )}
           </View>
-
-          <Text style={styles.vnSpotlightText} numberOfLines={2}>
-            {latestSpotlightLine}
-          </Text>
-        </View>
-      </ImageBackground>
-    </Animated.View>
+        </ImageBackground>
+      </Animated.View>
+    </>
   );
 };
 
 const styles = StyleSheet.create({
+  menuBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(3, 4, 9, 0.65)',
+    justifyContent: 'flex-start',
+    alignItems: 'center',
+    paddingTop: Platform.OS === 'android' ? 56 : 64,
+    paddingHorizontal: 14,
+  },
+  menuCard: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: '#101322',
+    borderRadius: 16,
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+    padding: 12,
+    gap: 10,
+  },
+  menuHeaderLabel: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  menuRowGrid: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  menuActionBtn: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 10,
+    gap: 3,
+  },
+  menuDividerV: {
+    width: 1,
+    height: 44,
+    backgroundColor: '#28304D',
+  },
+  menuActionIcon: {
+    fontSize: 18,
+  },
+  menuActionTitle: {
+    color: '#F3CF7A',
+    fontSize: 13.5,
+    fontWeight: '900',
+  },
+  menuActionSub: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    fontWeight: '600',
+  },
   collapsedBar: {
     width: '100%',
     flexDirection: 'row',
@@ -425,9 +532,9 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     borderWidth: 1,
     borderColor: 'rgba(212, 175, 55, 0.45)',
-    paddingHorizontal: 10,
+    paddingHorizontal: 9,
     paddingVertical: 7,
-    gap: 8,
+    gap: 6,
   },
   collapsedBarRoast: {
     borderColor: 'rgba(255, 51, 88, 0.7)',
@@ -449,6 +556,7 @@ const styles = StyleSheet.create({
   collapsedTextCol: {
     flex: 1,
     minWidth: 0,
+    gap: 1,
   },
   collapsedTitleRow: {
     flexDirection: 'row',
@@ -477,14 +585,15 @@ const styles = StyleSheet.create({
     borderRadius: 2,
   },
   collapsedSub: {
-    color: '#CBD5E1',
-    fontSize: 11,
+    color: '#E2E8F0',
+    fontSize: 11.5,
     fontWeight: '700',
   },
   collapsedBtnRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 4,
+    flexShrink: 0,
   },
   miniHudBtn: {
     backgroundColor: '#141829',
@@ -496,13 +605,13 @@ const styles = StyleSheet.create({
   },
   miniHudBtnText: {
     color: '#E2E8F0',
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: '800',
   },
   expandBtn: {
     backgroundColor: '#241B10',
     borderRadius: 8,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 6,
     borderWidth: 1,
     borderColor: '#D4AF37',
@@ -515,14 +624,14 @@ const styles = StyleSheet.create({
   foldBtn: {
     backgroundColor: 'rgba(36, 27, 16, 0.92)',
     borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: '#D4AF37',
   },
   foldBtnText: {
     color: '#F3CF7A',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '900',
   },
   stageContainer: {
@@ -561,16 +670,17 @@ const styles = StyleSheet.create({
     zIndex: 5,
     gap: 6,
   },
-  statusChip: {
+  centerTitlePlaque: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(11, 13, 22, 0.85)',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(11, 13, 22, 0.86)',
     borderRadius: 999,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(212, 175, 55, 0.4)',
+    borderColor: 'rgba(212, 175, 55, 0.45)',
     gap: 6,
   },
   moodDot: {
@@ -578,21 +688,16 @@ const styles = StyleSheet.create({
     height: 7,
     borderRadius: 4,
   },
-  statusChipText: {
-    flex: 1,
-    color: '#E2E8F0',
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  hudBtnRow: {
-    flexDirection: 'row',
-    gap: 5,
+  centerTitleText: {
+    color: '#F3CF7A',
+    fontSize: 12,
+    fontWeight: '900',
   },
   hudBtn: {
     backgroundColor: 'rgba(15, 18, 30, 0.88)',
     borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
     borderWidth: 1,
     borderColor: '#2E344E',
   },
@@ -602,7 +707,7 @@ const styles = StyleSheet.create({
   },
   hudBtnText: {
     color: '#CBD5E1',
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '800',
   },
   celestialRing: {
@@ -665,7 +770,7 @@ const styles = StyleSheet.create({
   vnNameRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 7,
   },
   vnNameBadge: {
     backgroundColor: '#26121D',
@@ -681,6 +786,7 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   vnMoodTag: {
+    flex: 1,
     fontSize: 11.5,
     fontWeight: '800',
   },

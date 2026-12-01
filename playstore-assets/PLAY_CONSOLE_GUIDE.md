@@ -10,7 +10,7 @@
 
 | 구분 | 경로 / 다운로드 링크 | 비고 |
 | :--- | :--- | :--- |
-| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v1.0.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 1`, `1.0.0`, `targetSdk: 36`) |
+| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.0.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 9`, `3.0.0`, `targetSdk: 36`) |
 | **업로드 서명 키스토어 (백업 필수)** | `c:\agy\sajuai\keystore\sajuai-release.jks` | Alias: `sajuai-upload` / 상세 비밀번호: `keystore/keystore-info.txt` |
 
 ### 📝 출시 노트 (버전 1.0.0 — 복사해서 붙여넣기)
@@ -43,8 +43,8 @@ https://poloya6875.github.io/sajuai/privacy.html
 ---
 
 ### 3️⃣ 광고 (Ads)
-* 선택 항목: **`아니요, 앱에 광고가 포함되어 있지 않습니다 (No, my app does not contain ads)`** 선택 후 **[저장]**
-* *(참고: 추후 AdMob 배너/보상형 광고 SDK를 넣는 업데이트 시에만 '예'로 변경하면 됩니다.)*
+* 선택 항목: **`예, 앱에 광고가 포함되어 있습니다 (Yes, my app contains ads)`** 선택 후 **[저장]**
+* *비고:* `v3.0.0`부터 점괘 요청 시 15초 Google AdMob 동영상 광고(`react-native-google-mobile-ads`)가 장착되었습니다. 정식 출시 시 `src/config/adConfig.ts`와 `app.json`의 테스트 ID를 본인 AdMob 콘솔에서 발급받은 앱 ID 및 보상형 광고 단위 ID로 교체해 주세요.
 
 ---
 
@@ -76,17 +76,14 @@ https://poloya6875.github.io/sajuai/privacy.html
 ### 6️⃣ 데이터 보안 (Data Safety)
 본 앱은 회원가입 DB 서버가 없으며, `RECORD_AUDIO`(마이크 권한)는 이용자가 음성 프롬프트 버튼을 눌렀을 때 음성→텍스트 일시 변환(Ephemeral) 용도로만 처리되고 저장·공유되지 않습니다. 아래 기준에 맞춰 그대로 선택하세요.
 
-#### [단계 1: 데이터 수집 및 보안 개요]
-* **앱에서 필수 사용자 데이터 유형을 수집하거나 공유하나요?**
-  * **선택:** **`아니요`** *(이용자가 화면에 입력하는 생년월일은 기기 내부 로컬 저장소에만 보관되며, 사주 해석 요청 시 TLS 암호화 통신을 통해 실시간 텍스트 생성 후 개발자 서버에 저장·로깅·프로파일링되지 않는 일시적(Ephemeral) 처리에만 사용됨)*
-  * *(만약 보수적으로 '앱 내 사용자 입력 텍스트(기타 앱 내 메시지/입력값)'를 수집 표시하고 싶다면 아래 [보수적 기재 옵션] 참고 — 두 방식 모두 통과 가능하나 서버 무저장 구조이므로 `아니요`가 가장 간결합니다.)*
-
-> **[참고: 보수적 기재 옵션을 선택할 경우의 체크값]**
-> - 데이터 수집 여부: `예` → 데이터 유형: `개인 정보 > 기타 정보`(또는 `앱 활동 > 기타 사용자 생성 콘텐츠`)
-> - 일시적으로만 처리되나요(Processed ephemerally)?: **`예`**
-> - 전송 중 데이터가 암호화되나요(Encrypted in transit)?: **`예` (HTTPS/TLS)**
-> - 데이터 수집 목적: **`앱 기능 (App functionality)`** 만 체크 (제3자 공유 체크 안 함)
-> - 사용자가 데이터 삭제를 요청할 수 있나요?: `계정 없이 기기 로컬에서만 관리되므로 앱 삭제/저장공간 비우기로 즉시 파기됨` 선택
+#### [단계 1: 데이터 수집 및 보안 개요 (Google AdMob 탑재 기준)]
+* **앱에서 필수 사용자 데이터 유형을 수집하거나 공유하나요?** → **`예`** *(Google AdMob 광고 SDK가 광고 송출·성과 측정·부정 클릭 방지를 위해 기기 광고 ID 등을 자동 처리함)*
+* **수집되는 모든 사용자 데이터가 전송 중에 암호화되나요?** → **`예` (HTTPS/TLS)**
+* **사용자가 데이터 삭제를 요청할 수 있는 방법을 제공하나요?** → **`아니요` (계정 생성 없이 운영되며 광고 ID는 기기 설정에서 사용자가 직접 삭제 가능)** 선택
+* **데이터 유형 체크 항목 (Google Mobile Ads SDK 공식 표준 답안):**
+  1. **`기기 또는 기타 ID (Device or other IDs)`** 체크 → 수집 및 공유 체크 → 목적: **`광고 또는 마케팅`, `애널리틱스`, `사기 방지, 보안 및 규정 준수`**
+  2. **`앱 활동 > 앱 상호작용`** 및 **`앱 정보 및 성능 > 진단`** 체크 → 수집 및 공유 체크 → 목적: **`광고 또는 마케팅`, `애널리틱스`**
+  *(※ 출생 생년월일은 자체 DB 서버에 저장되지 않고 기기 로컬에만 머물며 실시간 해석 시 일시(Ephemeral) 처리됩니다.)*
 
 ---
 

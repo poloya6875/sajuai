@@ -3,7 +3,7 @@
     "name": "현묵: 초정밀 사주 ROAST",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "2.5.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 8,
+      "versionCode": 9,
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",
@@ -38,6 +38,14 @@
           "microphonePermission": "현묵 도사에게 음성으로 생년월일과 질문을 말하기 위해 마이크 권한을 허용해 주세요.",
           "recordAudioAndroid": true,
           "enableBackgroundRecording": false
+        }
+      ],
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "iosAppId": "ca-app-pub-3940256099942544~1458002511",
+          "delayAppMeasurementInit": true
         }
       ],
       "./plugins/withShortCmakePath",

@@ -48,11 +48,17 @@ import {
   speakHyunmukLine,
   stopHyunmukSpeech,
 } from './src/services/voiceService';
+import {
+  initDivinationAds,
+  showNativeDivinationVideoAd,
+} from './src/services/adService';
 import { AnimeDialogueStage, HyunmukMood } from './src/components/AnimeDialogueStage';
 import { VoicePromptBar } from './src/components/VoicePromptBar';
 import { BirthInputCard } from './src/components/BirthInputCard';
 import { SajuPillarBoard } from './src/components/SajuPillarBoard';
 import { RoastHubAndReport } from './src/components/RoastHubAndReport';
+import { AiSettingsModal } from './src/components/AiSettingsModal';
+import { DivinationAdModal } from './src/components/DivinationAdModal';
 import { MarkdownBody } from './src/components/MarkdownBody';
 
 const IMG_AVATAR = require('./assets/characters/master_roast_avatar.jpg');
@@ -141,10 +147,13 @@ export default function App() {
   );
   const [shakeTrigger, setShakeTrigger] = useState<number>(0);
 
-  // 상단 현묵 캐릭터 스테이지 접기/펼치기 & 상세 원국표/수동 입력 모달
+  // 상단 현묵 캐릭터 스테이지 접기/펼치기 & 메뉴 모달(출생정보 / AI설정) & 점괘 전 15초 광고 모달
   const [stageCollapsed, setStageCollapsed] = useState<boolean>(false);
   const [showFullSheet, setShowFullSheet] = useState<boolean>(true);
   const [showManualModal, setShowManualModal] = useState<boolean>(false);
+  const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
+  const [showFallbackAdModal, setShowFallbackAdModal] = useState<boolean>(false);
+  const pendingAdRevealRef = useRef<(() => void) | null>(null);
   const [manualValidationError, setManualValidationError] = useState<string | null>(null);
   const lastScrollYRef = useRef<number>(0);
 
@@ -165,6 +174,8 @@ export default function App() {
   useEffect(() => {
     (async () => {
       try {
+        initDivinationAds();
+
         const savedVoice = await AsyncStorage.getItem(VOICE_PREF_KEY);
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
@@ -298,33 +309,54 @@ export default function App() {
     }
   };
 
-  const lockInSajuAndRoast = (finalInput: BirthInput) => {
+  const revealComputedDivination = (computed: SajuAnalysisPacket) => {
+    setPacket(computed);
+    setStageCollapsed(true); // 결과 확인 시 상단 박스를 슬림 미니 바로 자동 접어 스크롤 시야 확보
+    setShowFullSheet(true);
+    setQuickChips(FOLLOWUP_CHIPS);
+
+    const preview = buildInstantRoastPreview(computed);
+    const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
+    const introRoast =
+      `허어… 천기를 열어 보니 ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
+        computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
+      } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 팔자로구나!\n\n` +
+      `${preview.behaviorPattern}\n\n` +
+      `🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n` +
+      `아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
+
+    sayAsHyunmuk(introRoast, 'roast', {
+      clipId: stemClipId,
+      attachSaju: true,
+      triggerShake: true,
+      speakNow: true,
+    });
+  };
+
+  /**
+   * 점괘 요청 시 10~20초(15초) Google AdMob 동영상 광고(웹/미응답 시 15초 스폰서 모달)를 먼저 띄우고,
+   * 광고가 재생되는 동안 백그라운드에서 8단계 사주 감정서를 동시에 미리 생성해 광고 종료 즉시 결과를 공개!
+   */
+  const lockInSajuAndRoast = async (finalInput: BirthInput) => {
     try {
       setManualValidationError(null);
       const computed = calculatePrecisionSaju(finalInput);
-      setPacket(computed);
-      setStageCollapsed(true); // 사주 풀이가 시작되면 상단 캐릭터 박스를 자동으로 접어 스크롤 시야 확보
-      setShowFullSheet(true);
-      setQuickChips(FOLLOWUP_CHIPS);
 
-      const preview = buildInstantRoastPreview(computed);
-      const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
-      const introRoast =
-        `허어… 천기를 열어 보니 ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
-          computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
-        } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 팔자로구나!\n\n` +
-        `${preview.behaviorPattern}\n\n` +
-        `🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n` +
-        `아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
-
-      sayAsHyunmuk(introRoast, 'roast', {
-        clipId: stemClipId,
-        attachSaju: true,
-        triggerShake: true,
-        speakNow: true,
-      });
-
+      // 광고와 현묵 음성이 절대 겹치지 않도록 기존 음성을 멈추고 백그라운드 AI 감정서 생성을 즉시 시작
+      await stopAllVoice();
+      setMood('analyzing');
+      setSpotlightLine('“복채 영상이 끝나는 즉시 8단계 신당 점괘가 펼쳐진다...”');
       void runFullEightStageRoast(computed);
+
+      const adOutcome = await showNativeDivinationVideoAd();
+      if (adOutcome === 'shown_native_ad') {
+        revealComputedDivination(computed);
+      } else {
+        pendingAdRevealRef.current = () => {
+          revealComputedDivination(computed);
+        };
+        setShowFallbackAdModal(true);
+      }
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : '만세력 계산 오류';
       sayAsHyunmuk(
@@ -332,6 +364,19 @@ export default function App() {
         'sigh',
         { clipId: 'ask_date', speakNow: true }
       );
+    }
+  };
+
+  const handleRerunWithAd = async (targetPacket: SajuAnalysisPacket) => {
+    await stopAllVoice();
+    void runFullEightStageRoast(targetPacket);
+    const adOutcome = await showNativeDivinationVideoAd();
+    if (adOutcome !== 'shown_native_ad') {
+      pendingAdRevealRef.current = () => {
+        setMood('roast');
+        setShakeTrigger((n) => n + 1);
+      };
+      setShowFallbackAdModal(true);
     }
   };
 
@@ -396,9 +441,9 @@ export default function App() {
         return;
       }
 
-      // 모든 필수 출생정보 수집 완료! 즉시 원국 산출 & 팩폭 개시
+      // 모든 필수 출생정보 수집 완료! 15초 광고와 함께 원국 산출 & 팩폭 개시
       const birthInput = finalizeDraftToBirthInput(merged);
-      lockInSajuAndRoast(birthInput);
+      await lockInSajuAndRoast(birthInput);
       return;
     }
 
@@ -471,7 +516,7 @@ export default function App() {
   };
 
   const statusBadgeText = packet
-    ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주 · ${packet.structure.gyeokguk}`
+    ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주 · ${packet.structure.gyeokguk} · ${packet.structure.strengthLabel}`
     : formatDraftStatusBadge(draft);
 
   return (
@@ -495,6 +540,7 @@ export default function App() {
               shakeTrigger={shakeTrigger}
               onToggleVoice={handleToggleVoice}
               onOpenManualModal={() => setShowManualModal(true)}
+              onOpenAiSettingsModal={() => setShowAiSettingsModal(true)}
               onResetSession={handleResetSession}
               compactMode={Boolean(packet)}
               collapsed={stageCollapsed}
@@ -606,29 +652,9 @@ export default function App() {
                             <SajuPillarBoard packet={packet} />
                             <RoastHubAndReport
                               packet={packet}
-                              openRouterToken={openRouterToken}
-                              directGeminiKey={directGeminiKey}
-                              selectedModel={selectedModel}
-                              onSelectModel={async (id) => {
-                                setSelectedModel(id);
-                                await saveSelectedModel(id);
-                              }}
-                              onLoginOpenRouter={async () => {
-                                const tk = await signInWithOpenRouterOAuth();
-                                if (tk) setOpenRouterToken(tk);
-                              }}
-                              onLogoutOpenRouter={async () => {
-                                await logoutOpenRouter();
-                                setOpenRouterToken(null);
-                              }}
-                              onSaveDirectKey={async (k) => {
-                                await saveDirectGeminiKey(k);
-                                setDirectGeminiKey(k.trim() || null);
-                              }}
-                              onRunInAppRoast={() => runFullEightStageRoast(packet)}
+                              onRunInAppRoast={() => void handleRerunWithAd(packet)}
                               isAnalyzing={isAnalyzing}
                               roastMarkdown={roastMarkdown}
-                              onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
                               errorMessage={aiError}
                             />
                           </View>
@@ -709,7 +735,7 @@ export default function App() {
                         ...prev,
                         { id: `usr-m-${Date.now()}`, sender: 'user', text: summaryMsg },
                       ]);
-                      lockInSajuAndRoast(manualInput);
+                      void lockInSajuAndRoast(manualInput);
                     } catch (e: unknown) {
                       setManualValidationError(
                         e instanceof Error ? e.message : '입력값 오류'
@@ -722,6 +748,46 @@ export default function App() {
             </View>
           </View>
         </Modal>
+
+        {/* 상단 [⋮ 메뉴 -> AI설정] 전용 모달 (점괘 본문 중간에 절대 끼어들지 않음) */}
+        <AiSettingsModal
+          visible={showAiSettingsModal}
+          onClose={() => setShowAiSettingsModal(false)}
+          packet={packet}
+          openRouterToken={openRouterToken}
+          directGeminiKey={directGeminiKey}
+          selectedModel={selectedModel}
+          onSelectModel={async (id) => {
+            setSelectedModel(id);
+            await saveSelectedModel(id);
+          }}
+          onLoginOpenRouter={async () => {
+            const tk = await signInWithOpenRouterOAuth();
+            if (tk) setOpenRouterToken(tk);
+          }}
+          onLogoutOpenRouter={async () => {
+            await logoutOpenRouter();
+            setOpenRouterToken(null);
+          }}
+          onSaveDirectKey={async (k) => {
+            await saveDirectGeminiKey(k);
+            setDirectGeminiKey(k.trim() || null);
+          }}
+          onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
+          onRerunAnalysis={packet ? () => void handleRerunWithAd(packet) : undefined}
+        />
+
+        {/* 점괘 요청 시 15초 복채 영상 모달 (웹 및 네이티브 폴백 겸용) */}
+        <DivinationAdModal
+          visible={showFallbackAdModal}
+          isAiReadyInBackground={Boolean(roastMarkdown) && !isAnalyzing}
+          onComplete={() => {
+            setShowFallbackAdModal(false);
+            const cb = pendingAdRevealRef.current;
+            pendingAdRevealRef.current = null;
+            if (cb) cb();
+          }}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
