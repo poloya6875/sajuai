@@ -14,6 +14,7 @@
     "expo-linking": "~58.0.17",
     "expo-speech": "~58.0.4",
     "expo-status-bar": "~58.0.5",
+    "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",
     "lunar-javascript": "^1.7.8",
     "react": "19.3.0",
@@ -34,7 +35,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "predeploy": "node -e \"process.env.GH_PAGES='1'; process.env.EXPO_PUBLIC_GEMINI_API_KEY=''; require('child_process').execSync('npx expo export -p web', {stdio:'inherit'}); const fs=require('fs'); fs.copyFileSync('public/privacy.html', 'dist/privacy.html'); if(fs.existsSync('public/ref')) fs.cpSync('public/ref', 'dist/ref', {recursive:true});\"",
+    "predeploy": "node -e \"process.env.GH_PAGES='1'; process.env.EXPO_PUBLIC_GEMINI_API_KEY=''; require('child_process').execSync('npx expo export -p web', {stdio:'inherit'}); const fs=require('fs'); fs.copyFileSync('public/privacy.html', 'dist/privacy.html'); if(fs.existsSync('public/ref')) fs.cpSync('public/ref', 'dist/ref', {recursive:true}); if(fs.existsSync('public/videos')) fs.cpSync('public/videos', 'dist/videos', {recursive:true});\"",
     "deploy": "gh-pages --nojekyll -d dist",
     "lint": "expo lint"
   },

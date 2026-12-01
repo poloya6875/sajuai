@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,12 @@ import {
   Platform,
 } from 'react-native';
 import { DEMO_PRESET_SLOTS, SavedSajuSlot } from '../services/recentSajuStorage';
+import { IntroVideoStage } from './IntroVideoStage';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
 const IMG_HERO = require('../../assets/characters/master_hero.jpg');
-const IMG_ANALYZING = require('../../assets/characters/master_analyzing.jpg');
 const IMG_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
 
 type IntroPhase = 'studio_logo' | 'cinematic_video' | 'game_title';
@@ -38,17 +38,12 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   onDeleteSlot,
 }) => {
   const [phase, setPhase] = useState<IntroPhase>(initialPhase);
-  const [cutSceneStep, setCutSceneStep] = useState<0 | 1>(0);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
+  const [videoRatio, setVideoRatio] = useState<number>(0);
 
   // 1막: 스튜디오 로고 페이드 애니메이션 (유니티 스플래시 감성)
   const [logoOpacity] = useState(() => new Animated.Value(0));
   const [logoScale] = useState(() => new Animated.Value(0.86));
-
-  // 2막: 시네마틱 오프닝 영상 연출 (Ken Burns 줌·패닝 + 플래시 컷 전환)
-  const [camScale] = useState(() => new Animated.Value(1.0));
-  const [camTranslateX] = useState(() => new Animated.Value(-10));
-  const [flashOpacity] = useState(() => new Animated.Value(0));
-  const [videoProgress] = useState(() => new Animated.Value(0));
 
   // 3막: 게임 타이틀 로비 (캐릭터 숨쉬기 + 팔괘 회전 + PRESS START 점멸)
   const [heroFloat] = useState(() => new Animated.Value(0));
@@ -56,7 +51,11 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   const [pressBlink] = useState(() => new Animated.Value(1));
   const [ctaPulse] = useState(() => new Animated.Value(1));
 
-  // 1막 실행 -> 자동으로 2막 시네마틱 영상으로 전환
+  const goGameTitle = useCallback(() => {
+    setPhase('game_title');
+  }, []);
+
+  // 1막 실행 -> 자동으로 2막 실제 10초 오프닝 동영상으로 전환
   useEffect(() => {
     if (phase !== 'studio_logo') return;
 
@@ -64,19 +63,19 @@ export const GameIntroAndLobby: React.FC<Props> = ({
       Animated.sequence([
         Animated.timing(logoOpacity, {
           toValue: 1,
-          duration: 650,
+          duration: 600,
           useNativeDriver: true,
         }),
-        Animated.delay(750),
+        Animated.delay(700),
         Animated.timing(logoOpacity, {
           toValue: 0,
-          duration: 450,
+          duration: 420,
           useNativeDriver: true,
         }),
       ]),
       Animated.timing(logoScale, {
         toValue: 1.04,
-        duration: 1850,
+        duration: 1720,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -84,67 +83,15 @@ export const GameIntroAndLobby: React.FC<Props> = ({
 
     anim.start();
     const timer = setTimeout(() => {
+      setVideoRatio(0);
       setPhase('cinematic_video');
-    }, 1900);
+    }, 1760);
 
     return () => {
       clearTimeout(timer);
       anim.stop();
     };
   }, [logoOpacity, logoScale, phase]);
-
-  // 2막 시네마틱 무비 연출 -> 자동으로 3막 게임 타이틀 화면 전환
-  useEffect(() => {
-    if (phase !== 'cinematic_video') return;
-
-    camScale.setValue(1.0);
-    camTranslateX.setValue(-12);
-    videoProgress.setValue(0);
-
-    const camAnim = Animated.parallel([
-      Animated.timing(camScale, {
-        toValue: 1.18,
-        duration: 5400,
-        easing: Easing.out(Easing.quad),
-        useNativeDriver: true,
-      }),
-      Animated.timing(camTranslateX, {
-        toValue: 12,
-        duration: 5400,
-        easing: Easing.inOut(Easing.sin),
-        useNativeDriver: true,
-      }),
-      Animated.timing(videoProgress, {
-        toValue: 1,
-        duration: 5400,
-        easing: Easing.linear,
-        useNativeDriver: false,
-      }),
-    ]);
-
-    camAnim.start();
-
-    // 2.6초 지점에 황금빛 섬광과 함께 컷 2(현묵 클로즈업)로 전환
-    const cutTimer = setTimeout(() => {
-      setCutSceneStep(1);
-      flashOpacity.setValue(0.85);
-      Animated.timing(flashOpacity, {
-        toValue: 0,
-        duration: 520,
-        useNativeDriver: true,
-      }).start();
-    }, 2650);
-
-    const endTimer = setTimeout(() => {
-      setPhase('game_title');
-    }, 5450);
-
-    return () => {
-      clearTimeout(cutTimer);
-      clearTimeout(endTimer);
-      camAnim.stop();
-    };
-  }, [camScale, camTranslateX, flashOpacity, phase, videoProgress]);
 
   // 3막 게임 타이틀 로비 루프 애니메이션
   useEffect(() => {
@@ -229,7 +176,11 @@ export const GameIntroAndLobby: React.FC<Props> = ({
       <TouchableOpacity
         style={styles.studioScreen}
         activeOpacity={1}
-        onPress={() => setPhase('cinematic_video')}
+        onPress={() => {
+          setAudioUnlocked(true);
+          setVideoRatio(0);
+          setPhase('cinematic_video');
+        }}
       >
         <Animated.View
           style={[
@@ -248,13 +199,10 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   }
 
   // ---------------------------------------------------------------------------
-  // [2막] 시네마틱 오프닝 무비 컷신 (우측 상단 SKIP 지원)
+  // [2막] 실제 10초 시네마틱 오프닝 애니메이션 동영상 (우측 상단 SKIP 지원)
   // ---------------------------------------------------------------------------
   if (phase === 'cinematic_video') {
-    const progressWidth = videoProgress.interpolate({
-      inputRange: [0, 1],
-      outputRange: ['0%', '100%'],
-    });
+    const pct = Math.round(Math.min(100, Math.max(0, videoRatio * 100)));
 
     return (
       <View style={styles.cinemaScreen}>
@@ -262,63 +210,42 @@ export const GameIntroAndLobby: React.FC<Props> = ({
         <View style={styles.letterboxTop}>
           <View style={styles.cinemaTag}>
             <View style={styles.cinemaLiveDot} />
-            <Text style={styles.cinemaTagText}>OPENING CINEMATIC</Text>
+            <Text style={styles.cinemaTagText}>OPENING MOVIE</Text>
           </View>
           <TouchableOpacity
             style={styles.skipBtn}
-            onPress={() => setPhase('game_title')}
+            onPress={goGameTitle}
             activeOpacity={0.8}
           >
             <Text style={styles.skipBtnText}>SKIP ⏭</Text>
           </TouchableOpacity>
         </View>
 
-        {/* 중앙 와이드스크린 무비 캔버스 */}
-        <TouchableOpacity
-          style={styles.cinemaViewport}
-          activeOpacity={0.95}
-          onPress={() => setPhase('game_title')}
-        >
-          <Animated.Image
-            source={cutSceneStep === 0 ? IMG_ANALYZING : IMG_HERO}
-            style={[
-              styles.cinemaFullImg,
-              {
-                transform: [
-                  { scale: camScale },
-                  { translateX: camTranslateX },
-                ],
-              },
-            ]}
-            resizeMode="cover"
+        {/* 실제 제미나이(Veo) 제작 현묵 오프닝 동영상 플레이어 */}
+        <View style={styles.cinemaViewport}>
+          <IntroVideoStage
+            audioUnlockedByGesture={audioUnlocked}
+            onProgress={setVideoRatio}
+            onEnded={goGameTitle}
           />
-          <View style={styles.cinemaDarkGrad} />
 
-          {/* 대사 자막 오버레이 */}
-          <View style={styles.cinemaSubtitleBox}>
-            <Text style={styles.cinemaSpeaker}>
-              {cutSceneStep === 0 ? '천문 신당(天文神堂) — 자시(子時)' : '박수무당 현묵(玄墨)'}
-            </Text>
+          {/* 하단 시네마틱 대사 자막 오버레이 */}
+          <View pointerEvents="none" style={styles.cinemaSubtitleOverlay}>
+            <Text style={styles.cinemaSpeaker}>박수무당 현묵(玄墨)</Text>
             <Text style={styles.cinemaLine}>
-              {cutSceneStep === 0
-                ? '“천년의 절기와 태양의 궤도가 맞물려 돌아가는 밤,\n사주 여덟 글자에 각인된 운명의 봉인이 열린다…”'
-                : '“달콤한 위로는 문밖에 버리고 들어오거라.\n네가 애써 외면해 온 팔자의 민낯, 내 신안은 못 속인다!”'}
+              {videoRatio < 0.48
+                ? '“천년의 절기와 태양의 궤도가 맞물리는 자시(子時)의 신당…”'
+                : '“네가 애써 외면해 온 팔자의 민낯, 내 신안(神眼)은 못 속인다!”'}
             </Text>
           </View>
-
-          {/* 컷 전환 섬광 이펙트 */}
-          <Animated.View
-            pointerEvents="none"
-            style={[styles.flashOverlay, { opacity: flashOpacity }]}
-          />
-        </TouchableOpacity>
+        </View>
 
         {/* 하단 시네마 레터박스 + 진행 바 */}
         <View style={styles.letterboxBottom}>
           <View style={styles.cinemaBarTrack}>
-            <Animated.View style={[styles.cinemaBarFill, { width: progressWidth }]} />
+            <View style={[styles.cinemaBarFill, { width: `${pct}%` }]} />
           </View>
-          <Text style={styles.cinemaSkipHint}>화면을 터치하면 타이틀로 바로 이동합니다</Text>
+          <Text style={styles.cinemaSkipHint}>우측 상단 SKIP 버튼으로 바로 시작할 수 있습니다</Text>
         </View>
       </View>
     );
@@ -344,19 +271,20 @@ export const GameIntroAndLobby: React.FC<Props> = ({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.lobbyCenterCol}>
-          {/* 상단 인트로 다시보기 미니 버튼 */}
+          {/* 상단 인트로 영상 다시보기 버튼 (사용자 터치이므로 100% 유음 재생!) */}
           <View style={styles.lobbyTopRow}>
             <View style={styles.versionBadge}>
-              <Text style={styles.versionBadgeText}>VER 3.3 · 무과금 신당 에디션</Text>
+              <Text style={styles.versionBadgeText}>VER 3.4 · 시네마틱 오프닝 탑재</Text>
             </View>
             <TouchableOpacity
               style={styles.replayIntroBtn}
               onPress={() => {
-                setCutSceneStep(0);
+                setAudioUnlocked(true);
+                setVideoRatio(0);
                 setPhase('cinematic_video');
               }}
             >
-              <Text style={styles.replayIntroText}>🎬 인트로 영상</Text>
+              <Text style={styles.replayIntroText}>🎬 인트로 영상 다시보기</Text>
             </TouchableOpacity>
           </View>
 
@@ -401,7 +329,10 @@ export const GameIntroAndLobby: React.FC<Props> = ({
           <View style={styles.recentDeckCard}>
             <View style={styles.recentHeaderRow}>
               <Text style={styles.recentDeckTitle}>
-                📜 {isShowingDemo ? '빠른 체험 사주 명부 (누르면 즉시 시작)' : `최근 점지한 사주 명부 (${recentSlots.length}/5)`}
+                📜{' '}
+                {isShowingDemo
+                  ? '빠른 체험 사주 명부 (누르면 즉시 시작)'
+                  : `최근 점지한 사주 명부 (${recentSlots.length}/5)`}
               </Text>
               <Text style={styles.recentDeckHint}>터치 시 자동 시작</Text>
             </View>
@@ -459,7 +390,6 @@ export const GameIntroAndLobby: React.FC<Props> = ({
 };
 
 const styles = StyleSheet.create({
-  // 1막: 스튜디오 로고
   studioScreen: {
     flex: 1,
     backgroundColor: '#04050A',
@@ -499,14 +429,13 @@ const styles = StyleSheet.create({
     letterSpacing: 2.5,
   },
 
-  // 2막: 시네마틱 오프닝 무비
   cinemaScreen: {
     flex: 1,
     backgroundColor: '#030408',
     justifyContent: 'space-between',
   },
   letterboxTop: {
-    height: 68,
+    height: 60,
     paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
@@ -532,7 +461,7 @@ const styles = StyleSheet.create({
     letterSpacing: 1.5,
   },
   skipBtn: {
-    backgroundColor: 'rgba(22, 26, 42, 0.92)',
+    backgroundColor: 'rgba(22, 26, 42, 0.94)',
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: 999,
@@ -547,59 +476,38 @@ const styles = StyleSheet.create({
   cinemaViewport: {
     flex: 1,
     overflow: 'hidden',
-    justifyContent: 'flex-end',
-    backgroundColor: '#080912',
+    backgroundColor: '#030408',
     borderTopWidth: 1,
     borderBottomWidth: 1,
     borderColor: 'rgba(212, 175, 55, 0.35)',
   },
-  cinemaFullImg: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    width: '100%',
-    height: '100%',
-  },
-  cinemaDarkGrad: {
+  cinemaSubtitleOverlay: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: '52%',
-    backgroundColor: 'rgba(5, 6, 12, 0.76)',
-  },
-  cinemaSubtitleBox: {
-    paddingHorizontal: 22,
-    paddingVertical: 24,
-    gap: 8,
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    backgroundColor: 'rgba(4, 5, 11, 0.68)',
+    gap: 4,
   },
   cinemaSpeaker: {
     color: '#F3CF7A',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '900',
-    letterSpacing: 1,
+    letterSpacing: 0.8,
   },
   cinemaLine: {
     color: '#F8FAFC',
-    fontSize: 16.5,
+    fontSize: 15,
     fontWeight: '800',
-    lineHeight: 25,
-  },
-  flashOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#FFFBEB',
+    lineHeight: 22,
   },
   letterboxBottom: {
-    height: 68,
+    height: 58,
     paddingHorizontal: 20,
     justifyContent: 'center',
-    gap: 8,
+    gap: 7,
     backgroundColor: '#030408',
   },
   cinemaBarTrack: {
@@ -615,12 +523,11 @@ const styles = StyleSheet.create({
   },
   cinemaSkipHint: {
     color: '#64748B',
-    fontSize: 11.5,
+    fontSize: 11,
     textAlign: 'center',
     fontWeight: '600',
   },
 
-  // 3막: 게임 타이틀 로비
   lobbyBg: {
     flex: 1,
     backgroundColor: '#07080F',
@@ -666,17 +573,17 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   replayIntroBtn: {
-    backgroundColor: 'rgba(25, 20, 34, 0.9)',
-    paddingHorizontal: 11,
-    paddingVertical: 5,
+    backgroundColor: 'rgba(36, 27, 16, 0.92)',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
     borderRadius: 999,
     borderWidth: 1,
-    borderColor: '#4A325C',
+    borderColor: '#D4AF37',
   },
   replayIntroText: {
-    color: '#E2E8F0',
+    color: '#F3CF7A',
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '900',
   },
   heroShowcase: {
     alignItems: 'center',
