@@ -1,239 +1,227 @@
 import { Platform, Linking } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
-import * as Crypto from 'expo-crypto';
-import * as ExpoLinking from 'expo-linking';
 import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-WebBrowser.maybeCompleteAuthSession();
+export type DirectProviderId = 'free' | 'gemini' | 'openai' | 'claude' | 'grok';
 
-const STORAGE_KEYS = {
-  OPENROUTER_TOKEN: '@sajuai_openrouter_token',
-  PKCE_VERIFIER: '@sajuai_pkce_verifier',
-  SELECTED_MODEL: '@sajuai_selected_model',
-  DIRECT_GEMINI_KEY: '@sajuai_direct_gemini_key',
-};
-
-export const FREE_INSTANT_MODEL_ID = 'free/instant-auto';
-
-export interface AiModelOption {
-  id: string;
-  provider: 'InstantFree' | 'Gemini' | 'Claude' | 'OpenAI' | 'Free';
-  name: string;
-  badge: string;
-  desc: string;
+export interface UserProviderKeys {
+  gemini: string;
+  openai: string;
+  claude: string;
+  grok: string;
 }
 
-export const CURATED_MODELS: AiModelOption[] = [
+const STORAGE_KEYS = {
+  ACTIVE_PROVIDER: '@sajuai_active_provider_v3',
+  PROVIDER_KEYS: '@sajuai_provider_keys_v3',
+  LEGACY_GEMINI_KEY: '@sajuai_direct_gemini_key',
+};
+
+export interface DirectProviderMeta {
+  id: DirectProviderId;
+  name: string;
+  badge: string;
+  accentColor: string;
+  desc: string;
+  keyPlaceholder?: string;
+  keyPortalUrl?: string;
+  keyPortalLabel?: string;
+}
+
+export const DIRECT_PROVIDERS: DirectProviderMeta[] = [
   {
-    id: FREE_INSTANT_MODEL_ID,
-    provider: 'InstantFree',
-    name: '자동 무료 AI 엔진 (기본 · 로그인 없음)',
-    badge: '기본 탑재 · 무료',
-    desc: '어르신도 로그인·키 입력 없이 버튼 한 번으로 즉시 사주 풀이를 받아보는 기본 엔진',
+    id: 'free',
+    name: '✨ 현묵 기본 무료 AI',
+    badge: '기본 탑재 · 평생 0원',
+    accentColor: '#D4AF37',
+    desc: '아무 설정이나 로그인 없이 터치 한 번으로 즉시 작동하는 기본 사주 추론 엔진',
   },
   {
-    id: 'anthropic/claude-sonnet-4',
-    provider: 'Claude',
-    name: 'Claude Sonnet 4',
-    badge: '통합로그인 · 매운맛 장인',
-    desc: '인간 심리를 후벼 파는 냉소적 문장력과 비유 표현 최강자 (OpenRouter 연결 시)',
+    id: 'gemini',
+    name: '🔵 Google 제미나이 (Gemini)',
+    badge: '구글 무료 키 지원!',
+    accentColor: '#4F8EF7',
+    desc: '구글 계정만 있으면 AI Studio에서 무료 키를 10초 만에 받아 앱 안에서 정품 제미나이로 바로 실행할 수 있습니다.',
+    keyPlaceholder: 'AIza... (구글 AI Studio 무료 키 붙여넣기)',
+    keyPortalUrl: 'https://aistudio.google.com/apikey',
+    keyPortalLabel: '🔑 구글 계정으로 무료 제미나이 키 10초 만에 받기 ↗',
   },
   {
-    id: 'openai/gpt-4.1',
-    provider: 'OpenAI',
-    name: 'GPT-4.1',
-    badge: '통합로그인 · 구조적 팩폭',
-    desc: '논리 정연하고 빈틈없는 항목별 분석과 현실 처방에 강점 (OpenRouter 연결 시)',
+    id: 'openai',
+    name: '🟢 OpenAI 챗GPT (GPT-4.1)',
+    badge: '공식 직통 연결',
+    accentColor: '#10A37F',
+    desc: '본인의 OpenAI API 키를 등록하면 중계 사이트 없이 정품 GPT-4.1로 앱 내부에서 직접 분석합니다.',
+    keyPlaceholder: 'sk-... (OpenAI API 키 붙여넣기)',
+    keyPortalUrl: 'https://platform.openai.com/api-keys',
+    keyPortalLabel: '🔑 OpenAI 공식 키 발급 페이지 열기 ↗',
+  },
+  {
+    id: 'claude',
+    name: '🟠 Anthropic 클로드 (Claude Sonnet 4)',
+    badge: '매운맛 문장력 최강',
+    accentColor: '#D97757',
+    desc: '본인의 Anthropic API 키를 등록하면 정품 Claude Sonnet 4가 신당 감정서를 직접 집필합니다.',
+    keyPlaceholder: 'sk-ant-... (Anthropic API 키 붙여넣기)',
+    keyPortalUrl: 'https://console.anthropic.com/settings/keys',
+    keyPortalLabel: '🔑 Claude 공식 키 발급 페이지 열기 ↗',
+  },
+  {
+    id: 'grok',
+    name: '⚫ xAI 그록 (Grok 3)',
+    badge: '노필터 매운맛 특화',
+    accentColor: '#E2E8F0',
+    desc: '본인의 xAI API 키를 등록하면 거침없는 입담의 Grok 모델이 사주를 직설 해부합니다.',
+    keyPlaceholder: 'xai-... (xAI Grok API 키 붙여넣기)',
+    keyPortalUrl: 'https://console.x.ai/',
+    keyPortalLabel: '🔑 xAI Grok 공식 콘솔 열기 ↗',
   },
 ];
 
 export interface ExternalBridgeTarget {
-  id: string;
+  id: 'gemini' | 'chatgpt' | 'claude' | 'muse' | 'grok';
   name: string;
+  badge: string;
   subtitle: string;
   accentColor: string;
-  url: string;
+  baseUrl: string;
+  supportsAutoQueryParam: boolean;
 }
 
 export const EXTERNAL_AI_BRIDGES: ExternalBridgeTarget[] = [
   {
     id: 'chatgpt',
-    name: 'ChatGPT',
-    subtitle: '내 ChatGPT 로그인 계정으로 열기',
+    name: '챗GPT (ChatGPT)',
+    badge: '⚡ 자동 입력 · 붙여넣기 불필요',
+    subtitle: '열리는 즉시 내 사주 프롬프트가 입력창에 자동으로 채워집니다!',
     accentColor: '#10A37F',
-    url: 'https://chatgpt.com/',
+    baseUrl: 'https://chatgpt.com/',
+    supportsAutoQueryParam: true,
   },
   {
     id: 'claude',
-    name: 'Claude',
-    subtitle: '내 Claude 로그인 계정으로 열기',
+    name: '클로드 (Claude)',
+    badge: '⚡ 자동 입력 · 붙여넣기 불필요',
+    subtitle: '내 Claude 앱/웹에 정밀 만세력 프롬프트가 자동으로 들어갑니다!',
     accentColor: '#D97757',
-    url: 'https://claude.ai/new',
+    baseUrl: 'https://claude.ai/new',
+    supportsAutoQueryParam: true,
   },
   {
     id: 'gemini',
-    name: 'Google Gemini',
-    subtitle: '내 구글 Gemini 계정으로 열기',
+    name: '제미나이 (Google Gemini)',
+    badge: '📋 자동 복사 + 바로 열기',
+    subtitle: '프롬프트가 자동 복사된 채 내 구글 제미나이가 열립니다 (붙여넣기 1번)',
     accentColor: '#4F8EF7',
-    url: 'https://gemini.google.com/app',
+    baseUrl: 'https://gemini.google.com/app',
+    supportsAutoQueryParam: false,
   },
   {
-    id: 'perplexity',
-    name: 'Perplexity',
-    subtitle: '웹 출처 검색 + 교차검증 특화',
-    accentColor: '#20B8CD',
-    url: 'https://www.perplexity.ai/',
+    id: 'grok',
+    name: '그록 (xAI Grok)',
+    badge: '⚡ 자동 입력 · 노필터 팩폭',
+    subtitle: '거침없는 그록 입력창에 내 사주 데이터가 자동으로 채워집니다!',
+    accentColor: '#E2E8F0',
+    baseUrl: 'https://grok.com/',
+    supportsAutoQueryParam: true,
   },
   {
-    id: 'wrtn',
-    name: '뤼튼 (Wrtn)',
-    subtitle: '한국어 무료 AI 계정으로 열기',
-    accentColor: '#FF4F6E',
-    url: 'https://wrtn.ai/',
+    id: 'muse',
+    name: '뮤즈 (Meta Muse)',
+    badge: '⚡ 메타 AI 에이전트 연동',
+    subtitle: 'Meta의 개인 AI 에이전트 Muse를 열고 만세력 프롬프트를 전달합니다',
+    accentColor: '#A855F7',
+    baseUrl: 'https://muse.ai/',
+    supportsAutoQueryParam: true,
   },
 ];
 
-function toBase64Url(base64: string): string {
-  return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-  let result = '';
-  for (let i = 0; i < bytes.length; i++) {
-    result += chars[bytes[i] % 64];
-  }
-  return result;
-}
-
-export async function getSavedAuthState(): Promise<{
-  openRouterToken: string | null;
-  directGeminiKey: string | null;
-  selectedModel: string;
+export async function getSavedAiConfig(): Promise<{
+  activeProvider: DirectProviderId;
+  keys: UserProviderKeys;
 }> {
-  const [openRouterToken, directGeminiKey, selectedModel] = await Promise.all([
-    AsyncStorage.getItem(STORAGE_KEYS.OPENROUTER_TOKEN),
-    AsyncStorage.getItem(STORAGE_KEYS.DIRECT_GEMINI_KEY),
-    AsyncStorage.getItem(STORAGE_KEYS.SELECTED_MODEL),
+  const [rawProvider, rawKeys, legacyGemini] = await Promise.all([
+    AsyncStorage.getItem(STORAGE_KEYS.ACTIVE_PROVIDER),
+    AsyncStorage.getItem(STORAGE_KEYS.PROVIDER_KEYS),
+    AsyncStorage.getItem(STORAGE_KEYS.LEGACY_GEMINI_KEY),
   ]);
-  return {
-    openRouterToken,
-    directGeminiKey,
-    selectedModel: selectedModel || FREE_INSTANT_MODEL_ID,
+
+  let parsedKeys: UserProviderKeys = {
+    gemini: legacyGemini || '',
+    openai: '',
+    claude: '',
+    grok: '',
   };
-}
 
-export async function saveSelectedModel(modelId: string): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEYS.SELECTED_MODEL, modelId);
-}
-
-export async function saveDirectGeminiKey(key: string): Promise<void> {
-  if (!key.trim()) {
-    await AsyncStorage.removeItem(STORAGE_KEYS.DIRECT_GEMINI_KEY);
-  } else {
-    await AsyncStorage.setItem(STORAGE_KEYS.DIRECT_GEMINI_KEY, key.trim());
-  }
-}
-
-export async function logoutOpenRouter(): Promise<void> {
-  await AsyncStorage.removeItem(STORAGE_KEYS.OPENROUTER_TOKEN);
-  await AsyncStorage.removeItem(STORAGE_KEYS.PKCE_VERIFIER);
-}
-
-async function exchangeOpenRouterCode(code: string, codeVerifier: string): Promise<string> {
-  const res = await fetch('https://openrouter.ai/api/v1/auth/keys', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code,
-      code_verifier: codeVerifier,
-      code_challenge_method: 'S256',
-    }),
-  });
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`인증 토큰 교환 실패 (${res.status}): ${errText}`);
-  }
-
-  const data = await res.json();
-  if (!data?.key) {
-    throw new Error('응답에서 인증 키를 찾을 수 없습니다.');
-  }
-  await AsyncStorage.setItem(STORAGE_KEYS.OPENROUTER_TOKEN, data.key);
-  await AsyncStorage.removeItem(STORAGE_KEYS.PKCE_VERIFIER);
-  return data.key;
-}
-
-export async function checkPendingWebOAuthCallback(): Promise<string | null> {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') return null;
-  const params = new URLSearchParams(window.location.search);
-  const code = params.get('code');
-  if (!code) return null;
-
-  const verifier = await AsyncStorage.getItem(STORAGE_KEYS.PKCE_VERIFIER);
-  if (!verifier) return null;
-
-  const cleanUrl = `${window.location.origin}${window.location.pathname}`;
-  window.history.replaceState({}, document.title, cleanUrl);
-
-  return await exchangeOpenRouterCode(code, verifier);
-}
-
-export async function signInWithOpenRouterOAuth(): Promise<string | null> {
-  const randomBytes = await Crypto.getRandomBytesAsync(48);
-  const codeVerifier = bytesToBase64Url(randomBytes);
-  await AsyncStorage.setItem(STORAGE_KEYS.PKCE_VERIFIER, codeVerifier);
-
-  const rawChallenge = await Crypto.digestStringAsync(
-    Crypto.CryptoDigestAlgorithm.SHA256,
-    codeVerifier,
-    { encoding: Crypto.CryptoEncoding.BASE64 }
-  );
-  const codeChallenge = toBase64Url(rawChallenge);
-
-  const callbackUrl =
-    Platform.OS === 'web' && typeof window !== 'undefined'
-      ? `${window.location.origin}${window.location.pathname}`
-      : ExpoLinking.createURL('oauth-callback');
-
-  const authUrl =
-    `https://openrouter.ai/auth?callback_url=${encodeURIComponent(callbackUrl)}` +
-    `&code_challenge=${encodeURIComponent(codeChallenge)}&code_challenge_method=S256`;
-
-  if (Platform.OS === 'web' && typeof window !== 'undefined') {
-    window.location.href = authUrl;
-    return null;
-  }
-
-  const result = await WebBrowser.openAuthSessionAsync(authUrl, callbackUrl);
-  if (result.type === 'success' && result.url) {
-    const parsed = ExpoLinking.parse(result.url);
-    const code = typeof parsed.queryParams?.code === 'string' ? parsed.queryParams.code : null;
-    if (code) {
-      return await exchangeOpenRouterCode(code, codeVerifier);
+  if (rawKeys) {
+    try {
+      const obj = JSON.parse(rawKeys);
+      parsedKeys = {
+        gemini: obj.gemini ?? parsedKeys.gemini,
+        openai: obj.openai ?? '',
+        claude: obj.claude ?? '',
+        grok: obj.grok ?? '',
+      };
+    } catch {
+      // 기본값 유지
     }
   }
-  return null;
+
+  const validProviders: DirectProviderId[] = ['free', 'gemini', 'openai', 'claude', 'grok'];
+  const activeProvider: DirectProviderId = validProviders.includes(
+    rawProvider as DirectProviderId
+  )
+    ? (rawProvider as DirectProviderId)
+    : 'free';
+
+  return { activeProvider, keys: parsedKeys };
 }
 
-export async function launchExternalAiBridge(
-  target: ExternalBridgeTarget,
-  combinedPrompt: string
-): Promise<void> {
-  await Clipboard.setStringAsync(combinedPrompt);
+export async function saveActiveProvider(provider: DirectProviderId): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEYS.ACTIVE_PROVIDER, provider);
+}
+
+export async function saveProviderKeys(keys: UserProviderKeys): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_KEYS.PROVIDER_KEYS, JSON.stringify(keys));
+  if (keys.gemini.trim()) {
+    await AsyncStorage.setItem(STORAGE_KEYS.LEGACY_GEMINI_KEY, keys.gemini.trim());
+  } else {
+    await AsyncStorage.removeItem(STORAGE_KEYS.LEGACY_GEMINI_KEY);
+  }
+}
+
+export async function openExternalUrl(url: string): Promise<void> {
   if (Platform.OS === 'web') {
     if (typeof window !== 'undefined') {
-      window.open(target.url, '_blank', 'noopener,noreferrer');
+      window.open(url, '_blank', 'noopener,noreferrer');
     }
-  } else {
-    try {
-      await WebBrowser.openBrowserAsync(target.url);
-    } catch {
-      await Linking.openURL(target.url);
-    }
+    return;
   }
+  try {
+    await Linking.openURL(url);
+  } catch {
+    await WebBrowser.openBrowserAsync(url);
+  }
+}
+
+/**
+ * 제미나이 · 챗GPT · 클로드 · 뮤즈 · 그록 원터치 직통 실행
+ * 1) 클립보드에 8단계 전체 초정밀 만세력 프롬프트 자동 복사
+ * 2) ?q= 지원 서비스(ChatGPT, Claude, Grok, Muse)에는 URL 파라미터로 프롬프트까지 자동 채워서 오픈!
+ */
+export async function launchExternalAiBridge(
+  target: ExternalBridgeTarget,
+  fullCombinedPrompt: string,
+  compactAutoUrlPrompt: string
+): Promise<void> {
+  await Clipboard.setStringAsync(fullCombinedPrompt);
+
+  const finalUrl = target.supportsAutoQueryParam
+    ? `${target.baseUrl}?q=${encodeURIComponent(compactAutoUrlPrompt)}`
+    : target.baseUrl;
+
+  await openExternalUrl(finalUrl);
 }
 
 async function readGeminiSseStream(
@@ -283,10 +271,7 @@ async function readGeminiSseStream(
   return accumulated;
 }
 
-/**
- * 사용자가 본인 기기(고급 설정)에 직접 저장한 개인 Gemini 키(BYOK)로만 호출 (개발자 키 절대 미사용 · 과금 0원 보장)
- */
-async function callDirectGeminiWithFallback(
+async function callUserGemini(
   geminiKey: string,
   systemPrompt: string,
   userPrompt: string,
@@ -298,7 +283,7 @@ async function callDirectGeminiWithFallback(
     generationConfig: { temperature: 0.72 },
   };
 
-  const models = ['gemini-3-flash-preview', 'gemini-3.1-flash-lite-preview'];
+  const models = ['gemini-3-flash-preview', 'gemini-2.5-flash', 'gemini-3.1-flash-lite-preview'];
   let lastErr: unknown = null;
 
   for (const modelName of models) {
@@ -338,13 +323,100 @@ async function callDirectGeminiWithFallback(
     }
   }
 
-  throw lastErr instanceof Error ? lastErr : new Error('Gemini 호출 실패');
+  throw lastErr instanceof Error ? lastErr : new Error('제미나이 호출 실패');
+}
+
+async function callUserOpenAiCompatible(
+  endpoint: string,
+  apiKey: string,
+  models: string[],
+  systemPrompt: string,
+  userPrompt: string,
+  onStreamUpdate?: (partialText: string) => void
+): Promise<string> {
+  let lastErr: unknown = null;
+  for (const model of models) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.72,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text();
+        throw new Error(`HTTP ${res.status}: ${body.slice(0, 140)}`);
+      }
+      const json = await res.json();
+      const content = json?.choices?.[0]?.message?.content;
+      if (!content) throw new Error('응답이 비어 있습니다.');
+      if (onStreamUpdate) onStreamUpdate(content);
+      return content;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('API 호출 실패');
+}
+
+async function callUserClaude(
+  claudeKey: string,
+  systemPrompt: string,
+  userPrompt: string,
+  onStreamUpdate?: (partialText: string) => void
+): Promise<string> {
+  const models = ['claude-sonnet-4-20250514', 'claude-3-7-sonnet-latest'];
+  let lastErr: unknown = null;
+
+  for (const model of models) {
+    try {
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'x-api-key': claudeKey,
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4096,
+          temperature: 0.72,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }],
+        }),
+      });
+      if (!res.ok) {
+        const body = await res.text();
+        throw new Error(`HTTP ${res.status}: ${body.slice(0, 140)}`);
+      }
+      const json = await res.json();
+      const text = Array.isArray(json?.content)
+        ? json.content.map((c: { text?: string }) => c.text || '').join('')
+        : '';
+      if (!text) throw new Error('Claude 응답이 비어 있습니다.');
+      if (onStreamUpdate) onStreamUpdate(text);
+      return text;
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('클로드 호출 실패');
 }
 
 /**
- * 무인증 백업 추론 엔드포인트 (서버 프록시 미연결 환경용)
+ * 무인증 무료 공용 추론 엔드포인트 (개발자·사용자 과금 0원 100% 보장)
  */
-async function callBackupZeroLoginEndpoint(
+async function callFreeZeroLoginEngine(
   systemPrompt: string,
   userPrompt: string,
   onStreamUpdate?: (partialText: string) => void
@@ -430,80 +502,61 @@ async function callBackupZeroLoginEndpoint(
 export async function generateHardRoastAnalysis(params: {
   systemPrompt: string;
   userPrompt: string;
-  modelId: string;
-  openRouterToken: string | null;
-  directGeminiKey: string | null;
+  activeProvider: DirectProviderId;
+  providerKeys: UserProviderKeys;
   onStreamUpdate?: (partialText: string) => void;
 }): Promise<string> {
-  const {
-    systemPrompt,
-    userPrompt,
-    modelId,
-    openRouterToken,
-    directGeminiKey,
-    onStreamUpdate,
-  } = params;
+  const { systemPrompt, userPrompt, activeProvider, providerKeys, onStreamUpdate } = params;
 
-  // OpenRouter 고급 모델 선택 시
-  if (openRouterToken && modelId !== FREE_INSTANT_MODEL_ID) {
-    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${openRouterToken}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://poloya6875.github.io/sajuai/',
-        'X-Title': 'HyunMuk Saju Hard Roast',
-      },
-      body: JSON.stringify({
-        model: modelId,
-        temperature: 0.72,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userPrompt },
-        ],
-      }),
-    });
-
-    if (!response.ok) {
-      const errBody = await response.text();
-      throw new Error(`OpenRouter 응답 오류 (${response.status}): ${errBody.slice(0, 200)}`);
-    }
-    const json = await response.json();
-    const content = json?.choices?.[0]?.message?.content;
-    if (!content) throw new Error('AI 응답 본문이 비어 있습니다.');
-    return content;
+  if (activeProvider === 'gemini' && providerKeys.gemini.trim()) {
+    return await callUserGemini(
+      providerKeys.gemini.trim(),
+      systemPrompt,
+      userPrompt,
+      onStreamUpdate
+    );
   }
 
-  // 2) 사용자가 본인 개인 Gemini 키(BYOK)를 직접 입력한 경우에만 해당 사용자 키로 호출 (개발자 키 내장 없음!)
-  const userOwnGeminiKey = (directGeminiKey || '').trim();
-
-  if (userOwnGeminiKey) {
-    try {
-      return await callDirectGeminiWithFallback(
-        userOwnGeminiKey,
-        systemPrompt,
-        userPrompt,
-        onStreamUpdate
-      );
-    } catch (err) {
-      console.warn('[User BYOK Gemini Fallback] 무료 공용 엔진으로 자동 전환:', err);
-    }
+  if (activeProvider === 'openai' && providerKeys.openai.trim()) {
+    return await callUserOpenAiCompatible(
+      'https://api.openai.com/v1/chat/completions',
+      providerKeys.openai.trim(),
+      ['gpt-4.1', 'gpt-4o', 'gpt-4o-mini'],
+      systemPrompt,
+      userPrompt,
+      onStreamUpdate
+    );
   }
 
-  // 3) 기본 동작 (개발자 과금 0원 100% 보장): 무인증 무료 추론 엔드포인트 호출
-  return await callBackupZeroLoginEndpoint(systemPrompt, userPrompt, onStreamUpdate);
+  if (activeProvider === 'claude' && providerKeys.claude.trim()) {
+    return await callUserClaude(
+      providerKeys.claude.trim(),
+      systemPrompt,
+      userPrompt,
+      onStreamUpdate
+    );
+  }
+
+  if (activeProvider === 'grok' && providerKeys.grok.trim()) {
+    return await callUserOpenAiCompatible(
+      'https://api.x.ai/v1/chat/completions',
+      providerKeys.grok.trim(),
+      ['grok-3-mini', 'grok-3'],
+      systemPrompt,
+      userPrompt,
+      onStreamUpdate
+    );
+  }
+
+  return await callFreeZeroLoginEngine(systemPrompt, userPrompt, onStreamUpdate);
 }
 
-/**
- * 사주 원국 확정 후 현묵 도사와 실시간 티키타카 후속 대화 (음성 낭독에도 어울리는 직설 대사체)
- */
 export async function generateHyunmukDialogueReply(params: {
   sajuContextSummary: string;
   history: { role: 'user' | 'assistant'; text: string }[];
   question: string;
-  modelId: string;
-  openRouterToken: string | null;
-  directGeminiKey: string | null;
+  activeProvider: DirectProviderId;
+  providerKeys: UserProviderKeys;
   onStreamUpdate?: (partialText: string) => void;
 }): Promise<string> {
   const sys = `너는 신당에서 부채를 쥐고 사람의 사주팔자와 속내를 단칼에 꿰뚫어 보는 중후하고 날카로운 남자 박수무당 겸 정통 명리학자 '현묵(玄墨)'이다.
@@ -530,9 +583,8 @@ ${recentHistory || '(첫 후속 질문)'}
   return await generateHardRoastAnalysis({
     systemPrompt: sys,
     userPrompt: usr,
-    modelId: params.modelId,
-    openRouterToken: params.openRouterToken,
-    directGeminiKey: params.directGeminiKey,
+    activeProvider: params.activeProvider,
+    providerKeys: params.providerKeys,
     onStreamUpdate: params.onStreamUpdate,
   });
 }

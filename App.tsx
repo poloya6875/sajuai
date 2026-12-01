@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
+import * as Clipboard from 'expo-clipboard';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
@@ -32,15 +33,13 @@ import {
 import { buildInstantRoastPreview } from './src/engine/instantRoastPreview';
 import { buildHardRoastPrompt } from './src/engine/roastPrompt';
 import {
-  checkPendingWebOAuthCallback,
-  FREE_INSTANT_MODEL_ID,
+  DirectProviderId,
   generateHardRoastAnalysis,
   generateHyunmukDialogueReply,
-  getSavedAuthState,
-  logoutOpenRouter,
-  saveDirectGeminiKey,
-  saveSelectedModel,
-  signInWithOpenRouterOAuth,
+  getSavedAiConfig,
+  saveActiveProvider,
+  saveProviderKeys,
+  UserProviderKeys,
 } from './src/services/aiService';
 import {
   pickFollowupShamanClip,
@@ -163,9 +162,14 @@ export default function App() {
   const [activeVoiceMsgId, setActiveVoiceMsgId] = useState<string | null>(null);
   const isSpeaking = voicePhase === 'playing';
   const isPreparingVoice = voicePhase === 'loading';
-  const [openRouterToken, setOpenRouterToken] = useState<string | null>(null);
-  const [directGeminiKey, setDirectGeminiKey] = useState<string | null>(null);
-  const [selectedModel, setSelectedModel] = useState<string>(FREE_INSTANT_MODEL_ID);
+  const [activeProvider, setActiveProvider] = useState<DirectProviderId>('free');
+  const [providerKeys, setProviderKeys] = useState<UserProviderKeys>({
+    gemini: '',
+    openai: '',
+    claude: '',
+    grok: '',
+  });
+  const [pendingBridgeTarget, setPendingBridgeTarget] = useState<string | null>(null);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
   const [isChatReplying, setIsChatReplying] = useState<boolean>(false);
   const [roastMarkdown, setRoastMarkdown] = useState<string>('');
@@ -180,15 +184,9 @@ export default function App() {
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
 
-        const auth = await getSavedAuthState();
-        setOpenRouterToken(auth.openRouterToken);
-        setDirectGeminiKey(auth.directGeminiKey);
-        setSelectedModel(auth.selectedModel);
-
-        const exchangedToken = await checkPendingWebOAuthCallback();
-        if (exchangedToken) {
-          setOpenRouterToken(exchangedToken);
-        }
+        const aiConf = await getSavedAiConfig();
+        setActiveProvider(aiConf.activeProvider);
+        setProviderKeys(aiConf.keys);
 
         if (voiceOn && Platform.OS !== 'web') {
           setActiveVoiceMsgId('opening-1');
@@ -235,7 +233,7 @@ export default function App() {
     setVoicePhase('playing');
     void speakHyunmukLine(text, {
       clipId,
-      directGeminiKey,
+      directGeminiKey: providerKeys.gemini || null,
       onStart: () => {
         setActiveVoiceMsgId(msgId);
         setVoicePhase('playing');
@@ -291,9 +289,8 @@ export default function App() {
       const resultMd = await generateHardRoastAnalysis({
         systemPrompt: builtPrompts.systemPrompt,
         userPrompt: builtPrompts.userPrompt,
-        modelId: selectedModel,
-        openRouterToken,
-        directGeminiKey,
+        activeProvider,
+        providerKeys,
         onStreamUpdate: (partial) => {
           setRoastMarkdown(partial);
         },
@@ -471,9 +468,8 @@ export default function App() {
         sajuContextSummary: buildCompactSajuSummaryForChat(packet),
         history: historyForAi,
         question: userText,
-        modelId: selectedModel,
-        openRouterToken,
-        directGeminiKey,
+        activeProvider,
+        providerKeys,
         onStreamUpdate: (partial) => {
           setMessages((prev) =>
             prev.map((item) => (item.id === replyMsgId ? { ...item, text: partial } : item))
@@ -547,6 +543,38 @@ export default function App() {
               onToggleCollapse={() => setStageCollapsed((v) => !v)}
             />
           </View>
+
+          {/* 외부 AI(제미나이·GPT·클로드·뮤즈·그록) 실행 후 복귀 시 원터치 답변 입히기 배너 */}
+          {pendingBridgeTarget && (
+            <View style={styles.bridgeReturnBar}>
+              <Text style={styles.bridgeReturnText} numberOfLines={1}>
+                📥 {pendingBridgeTarget} 답변을 복사해 오셨나요?
+              </Text>
+              <View style={styles.bridgeReturnBtns}>
+                <TouchableOpacity
+                  style={styles.bridgeApplyBtn}
+                  onPress={async () => {
+                    const clip = await Clipboard.getStringAsync();
+                    if (clip && clip.trim().length > 40) {
+                      setRoastMarkdown(clip);
+                      setShowFullSheet(true);
+                      setPendingBridgeTarget(null);
+                    } else {
+                      setShowAiSettingsModal(true);
+                    }
+                  }}
+                >
+                  <Text style={styles.bridgeApplyBtnText}>카드로 바로 입히기</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.bridgeDismissBtn}
+                  onPress={() => setPendingBridgeTarget(null)}
+                >
+                  <Text style={styles.bridgeDismissText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          )}
 
           {/* 중앙 비주얼 노벨 대화 스트림 & 원국/감정서 */}
           <ScrollView
@@ -690,7 +718,7 @@ export default function App() {
                     : '🎙️ 마이크를 누르거나 생년월일·시간·지역·성별을 말해 보세요'
                 }
                 disabled={isChatReplying}
-                directGeminiKey={directGeminiKey}
+                directGeminiKey={providerKeys.gemini || null}
                 onSendPrompt={handleUserPrompt}
               />
             </View>
@@ -749,31 +777,30 @@ export default function App() {
           </View>
         </Modal>
 
-        {/* 상단 [⋮ 메뉴 -> AI설정] 전용 모달 (점괘 본문 중간에 절대 끼어들지 않음) */}
+        {/* 상단 [⋮ 메뉴 -> AI설정] 전용 모달 (제미나이·GPT·클로드·뮤즈·그록 직통 연동) */}
         <AiSettingsModal
           visible={showAiSettingsModal}
           onClose={() => setShowAiSettingsModal(false)}
           packet={packet}
-          openRouterToken={openRouterToken}
-          directGeminiKey={directGeminiKey}
-          selectedModel={selectedModel}
-          onSelectModel={async (id) => {
-            setSelectedModel(id);
-            await saveSelectedModel(id);
+          activeProvider={activeProvider}
+          providerKeys={providerKeys}
+          onSelectProvider={async (id) => {
+            setActiveProvider(id);
+            await saveActiveProvider(id);
           }}
-          onLoginOpenRouter={async () => {
-            const tk = await signInWithOpenRouterOAuth();
-            if (tk) setOpenRouterToken(tk);
+          onSaveProviderKeys={async (nextKeys) => {
+            setProviderKeys(nextKeys);
+            await saveProviderKeys(nextKeys);
           }}
-          onLogoutOpenRouter={async () => {
-            await logoutOpenRouter();
-            setOpenRouterToken(null);
+          onImportExternalMarkdown={(md) => {
+            setRoastMarkdown(md);
+            setShowFullSheet(true);
+            setPendingBridgeTarget(null);
           }}
-          onSaveDirectKey={async (k) => {
-            await saveDirectGeminiKey(k);
-            setDirectGeminiKey(k.trim() || null);
+          onBridgeLaunched={(targetName) => {
+            setPendingBridgeTarget(targetName);
+            setShowAiSettingsModal(false);
           }}
-          onImportExternalMarkdown={(md) => setRoastMarkdown(md)}
           onRerunAnalysis={packet ? () => void handleRerunWithAd(packet) : undefined}
         />
 
@@ -815,6 +842,52 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 6,
     paddingBottom: 6,
+  },
+  bridgeReturnBar: {
+    width: '100%',
+    maxWidth: 536,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#241B10',
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 4,
+    gap: 8,
+  },
+  bridgeReturnText: {
+    flex: 1,
+    color: '#F3CF7A',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  bridgeReturnBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  bridgeApplyBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 7,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  bridgeApplyBtnText: {
+    color: '#090A10',
+    fontSize: 11.5,
+    fontWeight: '900',
+  },
+  bridgeDismissBtn: {
+    paddingHorizontal: 6,
+    paddingVertical: 4,
+  },
+  bridgeDismissText: {
+    color: '#94A3B8',
+    fontSize: 13,
+    fontWeight: '800',
   },
   chatScroll: {
     flex: 1,

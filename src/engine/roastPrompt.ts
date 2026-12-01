@@ -22,6 +22,7 @@ export function buildHardRoastPrompt(packet: SajuAnalysisPacket): {
   systemPrompt: string;
   userPrompt: string;
   combinedForBridge: string;
+  compactAutoUrlPrompt: string;
 } {
   const { input, convertedSolar, convertedLunar, solarTimeAudit, jieQiAudit, pillars, structure } = packet;
   const intensity = input.roastIntensity ?? 3;
@@ -224,10 +225,21 @@ ${formatPillarLine(pillars.hour, '시주')}
 
 최우선 명령: 나를 기분 좋게 만들려고 하지 마라. 정확한 원국 계산과 해석 논리를 우선하고, 그 위에서 가능한 한 매섭고 날카롭게 평가하라. 비슷한 말을 반복해 분량을 늘리지 말고 밀도 높고 구체적으로 작성하라.`;
 
+  const thisYearSeun = packet.seunList.find((s) => s.isThisYear);
+  const compactAutoUrlPrompt = [
+    `너는 정통 명리학 대가이자 서늘하고 중후한 남자 박수무당 '현묵'이다. 위로·립서비스 없이 박수무당 반말 구어체("~구나", "~더구나", "~렷다", "~하거라")로 뼈 때리게 사주를 해부해라.`,
+    `[확정 만세력] ${input.gender === 'male' ? '남성' : '여성'} | ${pillars.year.ganjiKo}(${pillars.year.ganjiHanja})년 ${pillars.month.ganjiKo}(${pillars.month.ganjiHanja})월 ${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일 ${pillars.hour ? `${pillars.hour.ganjiKo}(${pillars.hour.ganjiHanja})시` : '시주미상'}`,
+    `• 구조: ${pillars.day.stem.ko}${pillars.day.stem.element} 일간, ${structure.gyeokguk}, ${structure.strengthLabel}(${structure.supportScore}점), 오행(목${structure.rawCharCounts.목} 화${structure.rawCharCounts.화} 토${structure.rawCharCounts.토} 금${structure.rawCharCounts.금} 수${structure.rawCharCounts.수}), 용신후보(${structure.eokbuCandidates.join('·')})`,
+    `• 합충: ${[...packet.interactions.stemRelations, ...packet.interactions.branchRelations].slice(0, 5).join(', ') || '없음'} | 현재대운: ${packet.currentDaeun ? `${packet.currentDaeun.startAge}~${packet.currentDaeun.endAge}세 ${packet.currentDaeun.ganjiKo}` : '미상'} | 올해세운: ${thisYearSeun ? `${thisYearSeun.year}년 ${thisYearSeun.ganjiKo}` : ''}`,
+    `반드시 아래 마크다운 제목 형식을 지켜 구체적으로 작성해라:`,
+    `## ① 사주 원국 & 격국 해부\n## ② 성격 팩트폭격\n## ③ 연애와 인간관계\n## ④ 재물·직업·이직 전략\n## ⑤ 대운·세운 전성기 타이밍\n## ⑥ 가장 골치 아픈 약점과 현실 처방\n> 💥 최종 뼈 때리기: "나를 관통하는 한 문장"`,
+  ].join('\n');
+
   return {
     systemPrompt,
     userPrompt,
     combinedForBridge: `${systemPrompt}\n\n============================\n\n${userPrompt}`,
+    compactAutoUrlPrompt,
   };
 }
 
