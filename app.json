@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "지름신 : 현묵 사주",
+    "name": "일월성신 : 현묵 사주",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "3.5.0",
+    "version": "3.5.1",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",

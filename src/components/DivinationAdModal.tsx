@@ -116,9 +116,9 @@ const AdStageContent: React.FC<{
             resizeMode="cover"
           />
           <View style={styles.sponsorBanner}>
-            <Text style={styles.sponsorLabel}>PRESENTED BY COMMUTE STUDIO · 지름신 SERIES</Text>
+            <Text style={styles.sponsorLabel}>PRESENTED BY 지름신 스튜디오 · COMMUTE STUDIO</Text>
             <Text style={styles.sponsorHeadline}>
-              지름신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다
+              일월성신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다
             </Text>
           </View>
         </View>

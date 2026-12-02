@@ -379,7 +379,7 @@ export const AnimeDialogueStage: React.FC<Props> = ({
             <View style={styles.centerTitlePlaque}>
               <View style={[styles.moodDot, { backgroundColor: moodMeta.color }]} />
               <Text style={styles.centerTitleText} numberOfLines={1}>
-                지름신 · 현묵 사주
+                일월성신 · 현묵 사주
               </Text>
             </View>
 

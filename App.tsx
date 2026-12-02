@@ -777,7 +777,7 @@ export default function App() {
 
               <View style={styles.footerMini}>
                 <Text style={styles.footerBrandText}>
-                  © 2026 COMMUTE STUDIO · 지름신(神) 통합 앱 시리즈
+                  © 2026 지름신 스튜디오 · COMMUTE STUDIO
                 </Text>
                 <TouchableOpacity
                   onPress={() =>

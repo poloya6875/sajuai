@@ -171,7 +171,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   }, [ctaPulse, heroFloat, phase, pressBlink, wheelSpin]);
 
   // ---------------------------------------------------------------------------
-  // [1막] COMMUTE STUDIO 커스텀 로고 스플래시 ("지름신" 통합 유니버스)
+  // [1막] 지름신 스튜디오 (COMMUTE STUDIO) 커스텀 로고 스플래시
   // ---------------------------------------------------------------------------
   if (phase === 'studio_logo') {
     return (
@@ -196,13 +196,13 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             resizeMode="contain"
           />
           <View style={styles.studioUniverseBadge}>
-            <Text style={styles.studioSubEngine}>⚡ 지름신(神) UNIVERSE OFFICIAL</Text>
+            <Text style={styles.studioSubEngine}>⚡ 지름신 스튜디오 · OFFICIAL</Text>
           </View>
         </Animated.View>
 
         <View style={styles.studioBottomFooter}>
           <Text style={styles.studioBottomCopy}>
-            © 2026 COMMUTE STUDIO · 지름신(神) SERIES
+            © 2026 지름신 스튜디오 · COMMUTE STUDIO
           </Text>
         </View>
       </TouchableOpacity>
@@ -285,7 +285,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
           {/* 상단 스튜디오 배지 & 인트로 영상 다시보기 버튼 */}
           <View style={styles.lobbyTopRow}>
             <View style={styles.versionBadge}>
-              <Text style={styles.versionBadgeText}>⚡ COMMUTE STUDIO · 지름신 시리즈</Text>
+              <Text style={styles.versionBadgeText}>⚡ 지름신 스튜디오 · COMMUTE STUDIO</Text>
             </View>
             <TouchableOpacity
               style={styles.replayIntroBtn}
@@ -299,7 +299,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 중앙 현묵 히어로 & 회전 천문 링 + 지름신 통합 타이틀 로고 */}
+          {/* 중앙 현묵 히어로 & 회전 천문 링 + 일월성신(日月星神) 타이틀 로고 */}
           <View style={styles.heroShowcase}>
             <Animated.View
               pointerEvents="none"
@@ -313,8 +313,8 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             </Animated.View>
 
             <View style={styles.titlePlaque}>
-              <Text style={styles.gameGenreTag}>지름신(神) 사주편 · 보이스 신당 RPG</Text>
-              <Text style={styles.gameMainTitle}>지름신 : 현묵</Text>
+              <Text style={styles.gameGenreTag}>日月星神 · 보이스 사주 신당 RPG</Text>
+              <Text style={styles.gameMainTitle}>일월성신 : 현묵</Text>
               <Text style={styles.gameSubTitle}>초정밀 사주 HARD ROAST</Text>
             </View>
           </View>
@@ -398,7 +398,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
           {/* 타이틀 화면 하단 브랜드 & 안내 문구 */}
           <View style={styles.lobbyFooterBox}>
             <Text style={styles.lobbyFooterBrand}>
-              © 2026 COMMUTE STUDIO · 지름신(神) 통합 앱 시리즈
+              © 2026 지름신 스튜디오 · COMMUTE STUDIO
             </Text>
             <TouchableOpacity
               onPress={() =>

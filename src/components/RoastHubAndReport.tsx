@@ -50,13 +50,13 @@ export const RoastHubAndReport: React.FC<Props> = ({
   const handleShareRoast = async () => {
     const oneLiner = parsed.finalOneLiner || preview.spicyOneLiner;
     const shareText =
-      `🔥 [지름신 : 현묵 도사 — 초정밀 사주 감정서]\n` +
+      `🔥 [일월성신 : 현묵 도사 — 초정밀 사주 감정서]\n` +
       `• 원국: ${packet.pillars.year.ganjiKo}년 ${packet.pillars.month.ganjiKo}월 ${packet.pillars.day.ganjiKo}일 ${
         packet.pillars.hour ? packet.pillars.hour.ganjiKo + '시' : '(삼주)'
       }\n` +
       `• 구조: ${packet.structure.gyeokguk} / ${packet.structure.strengthLabel}\n` +
       `💥 한 줄 핵심 평:\n“${oneLiner}”\n` +
-      `👉 지름신 무료 사주 보러가기 (Commute Studio): https://poloya6875.github.io/sajuai/`;
+      `👉 일월성신 무료 사주 보러가기 (지름신 스튜디오): https://poloya6875.github.io/sajuai/`;
 
     await Clipboard.setStringAsync(shareText);
     try {
