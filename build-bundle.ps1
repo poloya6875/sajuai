@@ -29,9 +29,9 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 $env:ANDROID_SDK_ROOT = "$env:LOCALAPPDATA\Android\Sdk"
 $env:PATH = "$env:JAVA_HOME\bin;$env:ANDROID_HOME\platform-tools;$env:PATH"
 
-Write-Host "[2/3] Building Signed Release Android App Bundle (.aab)..." -ForegroundColor Yellow
+Write-Host "[2/3] Building Signed Release Android App Bundle (.aab) & APK (.apk)..." -ForegroundColor Yellow
 Push-Location (Join-Path $PSScriptRoot "android")
-.\gradlew.bat bundleRelease `
+.\gradlew.bat bundleRelease assembleRelease `
   -PreactNativeArchitectures="arm64-v8a,armeabi-v7a,x86_64" `
   -PMYAPP_UPLOAD_STORE_FILE="$($props['STORE_FILE'])" `
   -PMYAPP_UPLOAD_STORE_PASSWORD="$($props['STORE_PASSWORD'])" `
@@ -49,6 +49,12 @@ $aabSrc = Join-Path $PSScriptRoot "android\app\build\outputs\bundle\release\app-
 $aabDst = Join-Path $PSScriptRoot "hyunmuk-saju-roast.aab"
 Copy-Item $aabSrc $aabDst -Force
 
+$apkSrc = Join-Path $PSScriptRoot "android\app\build\outputs\apk\release\app-release.apk"
+$apkDst = Join-Path $PSScriptRoot "hyunmuk-saju-roast.apk"
+if (Test-Path $apkSrc) {
+  Copy-Item $apkSrc $apkDst -Force
+}
+
 Write-Host "[3/3] Verifying Release Signature on .aab..." -ForegroundColor Yellow
 & "$env:JAVA_HOME\bin\jarsigner.exe" -verify -verbose -certs $aabDst | Select-String "jar verified|CN=HyunMuk"
-Get-Item $aabDst | Select-Object FullName, Length, LastWriteTime
+Get-Item $aabDst, $apkDst | Select-Object FullName, Length, LastWriteTime

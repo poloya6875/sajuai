@@ -1,25 +1,27 @@
-# 🚀 Google Play Console 등록 완벽 가이드 — 현묵: 초정밀 사주 ROAST
+# 🚀 Google Play Console 등록 완벽 가이드 — 일월성신 : 현묵 사주 (지름신 스튜디오)
 
-이 폴더(`playstore-assets/`)와 프로젝트 루트에는 **Google Play Console** 심사를 한 번에 통과할 수 있도록 **정식 서명된 `.aab` 번들**, **실시간 접속 가능한 개인정보처리방침 URL**, **규격별 스토어 그래픽 10종 세트**, 그리고 **플레이 콘솔 전 항목(앱 콘텐츠 9개 + 스토어 설정 2개) 클릭·복붙 답안지**가 모두 완비되어 있습니다.
+이 폴더(`playstore-assets/`)와 프로젝트 루트에는 **Google Play Console** 비공개 테스트 및 프로덕션 심사를 한 번에 통과할 수 있도록 **정식 서명된 `.aab` 번들(`versionCode: 15`, `v3.6.0`)**, **실시간 접속 가능한 개인정보처리방침 URL**, **규격별 스토어 그래픽 10종 세트**, 그리고 **플레이 콘솔 전 항목(앱 콘텐츠 9개 + 스토어 설정 2개) 클릭·복붙 답안지**가 모두 완비되어 있습니다.
 
 ---
 
 ## 📦 0. 업로드할 앱 번들(`.aab`) 및 서명 정보
 
-**Play Console > 테스트 및 출시 > 프로덕션 (또는 비공개 테스트) > 새 버전 만들기**에서 아래 `.aab` 파일을 업로드하세요.
+**Play Console > 테스트 및 출시 > 비공개 테스트 (또는 프로덕션) > 새 버전 만들기**에서 아래 `.aab` 파일을 업로드하세요.
 
 | 구분 | 경로 / 다운로드 링크 | 비고 |
 | :--- | :--- | :--- |
-| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.2.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 11`, `3.2.0`, `targetSdk: 36`) |
+| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.6.0/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 15`, `3.6.0`, `targetSdk: 36`) |
+| **직접 설치 테스트용 APK** | `c:\agy\sajuai\hyunmuk-saju-roast.apk`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.6.0/hyunmuk-saju-roast.apk) | 동일 릴리즈 키 서명 완료 |
 | **업로드 서명 키스토어 (백업 필수)** | `c:\agy\sajuai\keystore\sajuai-release.jks` | Alias: `sajuai-upload` / 상세 비밀번호: `keystore/keystore-info.txt` |
 
-### 📝 출시 노트 (버전 1.0.0 — 복사해서 붙여넣기)
+### 📝 출시 노트 (버전 3.6.0 — 복사해서 붙여넣기)
 ```text
 <ko-KR>
-🔥 현묵(玄墨): 초정밀 사주 ROAST v1.0.0 정식 출시
-• 천문 24절기(분 단위)·역대 서머타임·전국 경도 태양시 보정 정밀 만세력 탑재
-• 자평진전·궁통보감 정통 명리학과 현대 실전 명리를 결합한 8단계 초정밀 사주 감정서 제공
-• 회원가입·로그인 없이 원터치 무료 실행 및 어르신 맞춤형 큰글씨 모드 기본 지원
+🔥 일월성신(日月星神) : 현묵 사주 v3.6.0 (지름신 스튜디오 · COMMUTE STUDIO)
+• 지름신 스튜디오(COMMUTE STUDIO) 스플래시 및 시네마틱 오프닝 영상·타이틀 로비 탑재
+• 천문 24절기(분 단위)·역대 서머타임·전국 경도 태양시 보정 정밀 만세력 및 8단계 사주 감정서 제공
+• 박수무당 현묵 도사 실시간 육성(Charon) 대화 및 최근 5개 사주 자동 시작 슬롯 지원
+• 첫 사주 풀이 및 추가 상담 대화 5회마다 복채 동영상 광고(AdMob 테스트 모드) 연동
 </ko-KR>
 ```
 

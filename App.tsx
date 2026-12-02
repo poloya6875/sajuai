@@ -64,11 +64,13 @@ import { BirthInputCard } from './src/components/BirthInputCard';
 import { SajuPillarBoard } from './src/components/SajuPillarBoard';
 import { RoastHubAndReport } from './src/components/RoastHubAndReport';
 import { AiSettingsModal } from './src/components/AiSettingsModal';
-import { DivinationAdModal } from './src/components/DivinationAdModal';
+import { AdTriggerReason, DivinationAdModal } from './src/components/DivinationAdModal';
 import { MarkdownBody } from './src/components/MarkdownBody';
+import { ADMOB_CONFIG } from './src/config/adConfig';
 
 const IMG_AVATAR = require('./assets/characters/master_roast_avatar.jpg');
 const VOICE_PREF_KEY = '@sajuai_voice_enabled';
+const CHAT_AD_TURN_KEY = '@sajuai_chat_turns_since_ad_v1';
 
 interface DialogueMessage {
   id: string;
@@ -166,6 +168,9 @@ export default function App() {
   const [showManualModal, setShowManualModal] = useState<boolean>(false);
   const [showAiSettingsModal, setShowAiSettingsModal] = useState<boolean>(false);
   const [showFallbackAdModal, setShowFallbackAdModal] = useState<boolean>(false);
+  const [adModalReason, setAdModalReason] = useState<AdTriggerReason>('initial_roast');
+  const [isChatAdBgReady, setIsChatAdBgReady] = useState<boolean>(false);
+  const [chatTurnsSinceAd, setChatTurnsSinceAd] = useState<number>(0);
   const pendingAdRevealRef = useRef<(() => void) | null>(null);
   const [manualValidationError, setManualValidationError] = useState<string | null>(null);
   const lastScrollYRef = useRef<number>(0);
@@ -194,14 +199,20 @@ export default function App() {
       try {
         initDivinationAds();
 
-        const savedVoice = await AsyncStorage.getItem(VOICE_PREF_KEY);
-        const voiceOn = savedVoice !== 'false';
-        setVoiceEnabled(voiceOn);
-
-        const [aiConf, savedSlots] = await Promise.all([
+        const [savedVoice, savedTurnRaw, aiConf, savedSlots] = await Promise.all([
+          AsyncStorage.getItem(VOICE_PREF_KEY),
+          AsyncStorage.getItem(CHAT_AD_TURN_KEY),
           getSavedAiConfig(),
           loadRecentSajuSlots(),
         ]);
+        const voiceOn = savedVoice !== 'false';
+        setVoiceEnabled(voiceOn);
+
+        const parsedTurns = Number(savedTurnRaw ?? '0');
+        if (Number.isFinite(parsedTurns) && parsedTurns >= 0) {
+          setChatTurnsSinceAd(parsedTurns % ADMOB_CONFIG.CHAT_AD_INTERVAL);
+        }
+
         setActiveProvider(aiConf.activeProvider);
         setProviderKeys(aiConf.keys);
         setRecentSlots(savedSlots);
@@ -347,6 +358,9 @@ export default function App() {
 
       // 광고와 현묵 음성이 절대 겹치지 않도록 기존 음성을 멈추고 백그라운드 AI 감정서 생성을 즉시 시작
       await stopAllVoice();
+      setAdModalReason('initial_roast');
+      setChatTurnsSinceAd(0);
+      void AsyncStorage.setItem(CHAT_AD_TURN_KEY, '0');
       setMood('analyzing');
       setSpotlightLine('“복채 영상이 끝나는 즉시 8단계 신당 점괘가 펼쳐진다...”');
       void runFullEightStageRoast(computed);
@@ -372,6 +386,9 @@ export default function App() {
 
   const handleRerunWithAd = async (targetPacket: SajuAnalysisPacket) => {
     await stopAllVoice();
+    setAdModalReason('initial_roast');
+    setChatTurnsSinceAd(0);
+    void AsyncStorage.setItem(CHAT_AD_TURN_KEY, '0');
     void runFullEightStageRoast(targetPacket);
     const adOutcome = await showNativeDivinationVideoAd();
     if (adOutcome !== 'shown_native_ad') {
@@ -450,26 +467,97 @@ export default function App() {
       return;
     }
 
-    // 2. 이미 사주 원국이 확정된 이후 -> 현묵 도사와 무제한 실시간 티키타카 사주 상담!
+    // 2. 이미 사주 원국이 확정된 이후 -> 실시간 사주 상담 (대화 5회마다 복채 동영상 광고 자동 노출!)
+    const nextTurnCount = chatTurnsSinceAd + 1;
+    const triggerChatAd = nextTurnCount >= ADMOB_CONFIG.CHAT_AD_INTERVAL;
+    const updatedTurnCount = triggerChatAd ? 0 : nextTurnCount;
+    setChatTurnsSinceAd(updatedTurnCount);
+    void AsyncStorage.setItem(CHAT_AD_TURN_KEY, String(updatedTurnCount));
+
+    const replyMsgId = `hm-reply-${Date.now()}`;
+    setIsChatReplying(true);
+    setMood('analyzing');
+    setSpotlightLine(
+      triggerChatAd
+        ? '“추가 천기누설 복채 영상이 끝나는 즉시 공수 답변이 펼쳐진다...”'
+        : '“질문과 원국 대운의 합·충 관계를 대조하는 중이다...”'
+    );
+
+    setMessages((prev) => [
+      ...prev,
+      {
+        id: replyMsgId,
+        sender: 'hyunmuk',
+        text: triggerChatAd
+          ? '🔮 추가 문답 복채 광고 후 현묵 도사의 공수 답변이 즉시 공개됩니다...'
+          : '...',
+        mood: 'analyzing',
+      },
+    ]);
+    scrollToBottom();
+
+    const historyForAi: { role: 'user' | 'assistant'; text: string }[] = messages
+      .slice(-8)
+      .map((m) => ({
+        role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
+        text: m.text,
+      }));
+
+    if (triggerChatAd) {
+      setIsChatAdBgReady(false);
+      setAdModalReason('chat_interval');
+
+      const bgReplyPromise = generateHyunmukDialogueReply({
+        packet,
+        sajuContextSummary: buildCompactSajuSummaryForChat(packet),
+        history: historyForAi,
+        question: userText,
+        activeProvider,
+        providerKeys,
+      }).then((res) => {
+        setIsChatAdBgReady(true);
+        return res;
+      });
+
+      const finalizeAdGatedReply = async () => {
+        try {
+          const finalReply = await bgReplyPromise;
+          const followupClip = pickFollowupShamanClip(`${userText} ${finalReply}`);
+          setMessages((prev) =>
+            prev.map((item) =>
+              item.id === replyMsgId
+                ? { ...item, text: finalReply, clipId: followupClip, mood: 'roast' }
+                : item
+            )
+          );
+          setMood('roast');
+          setSpotlightLine(`“${finalReply.replace(/\n+/g, ' ').slice(0, 88)}”`);
+          setShakeTrigger((n) => n + 1);
+          if (voiceEnabled) {
+            triggerVoiceForMessage(replyMsgId, finalReply, followupClip);
+          }
+          scrollToBottom();
+        } catch (e: unknown) {
+          const errText = e instanceof Error ? e.message : '응답 지연';
+          sayAsHyunmuk(`기류가 잠깐 끊겼다 (${errText}). 다시 한 번 물어봐라.`, 'sigh');
+        } finally {
+          setIsChatReplying(false);
+        }
+      };
+
+      const adOutcome = await showNativeDivinationVideoAd();
+      if (adOutcome === 'shown_native_ad') {
+        await finalizeAdGatedReply();
+      } else {
+        pendingAdRevealRef.current = () => {
+          void finalizeAdGatedReply();
+        };
+        setShowFallbackAdModal(true);
+      }
+      return;
+    }
+
     try {
-      setIsChatReplying(true);
-      setMood('analyzing');
-      setSpotlightLine('“질문과 원국 대운의 합·충 관계를 대조하는 중이다...”');
-
-      const replyMsgId = `hm-reply-${Date.now()}`;
-      setMessages((prev) => [
-        ...prev,
-        { id: replyMsgId, sender: 'hyunmuk', text: '...', mood: 'analyzing' },
-      ]);
-      scrollToBottom();
-
-      const historyForAi: { role: 'user' | 'assistant'; text: string }[] = messages
-        .slice(-8)
-        .map((m) => ({
-          role: (m.sender === 'user' ? 'user' : 'assistant') as 'user' | 'assistant',
-          text: m.text,
-        }));
-
       const finalReply = await generateHyunmukDialogueReply({
         packet,
         sajuContextSummary: buildCompactSajuSummaryForChat(packet),
@@ -799,7 +887,9 @@ export default function App() {
                 quickChips={quickChips}
                 placeholder={
                   packet
-                    ? '현묵에게 궁금한 걸 말하거나 물어보세요 (연애·이직·재물·궁합)'
+                    ? chatTurnsSinceAd === ADMOB_CONFIG.CHAT_AD_INTERVAL - 1
+                      ? '💬 다음 질문 시 짧은 복채 광고 후 무료 상담 5회가 연장됩니다'
+                      : `현묵에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`
                     : '🎙️ 마이크를 누르거나 생년월일·시간·지역·성별을 말해 보세요'
                 }
                 disabled={isChatReplying}
@@ -889,10 +979,15 @@ export default function App() {
           onRerunAnalysis={packet ? () => void handleRerunWithAd(packet) : undefined}
         />
 
-        {/* 점괘 요청 시 15초 복채 영상 모달 (웹 및 네이티브 폴백 겸용) */}
+        {/* 점괘 요청 및 5회 대화마다 노출되는 15초 복채 영상 모달 (웹 및 네이티브 폴백 겸용) */}
         <DivinationAdModal
           visible={showFallbackAdModal}
-          isAiReadyInBackground={Boolean(roastMarkdown) && !isAnalyzing}
+          adReason={adModalReason}
+          isAiReadyInBackground={
+            adModalReason === 'chat_interval'
+              ? isChatAdBgReady
+              : Boolean(roastMarkdown) && !isAnalyzing
+          }
           onComplete={() => {
             setShowFallbackAdModal(false);
             const cb = pendingAdRevealRef.current;

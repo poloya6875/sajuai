@@ -13,18 +13,22 @@ import { ADMOB_CONFIG } from '../config/adConfig';
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 const IMG_ANALYZING = require('../../assets/characters/master_analyzing.jpg');
 
+export type AdTriggerReason = 'initial_roast' | 'chat_interval';
+
 interface Props {
   visible: boolean;
   durationSeconds?: number;
   isAiReadyInBackground?: boolean;
+  adReason?: AdTriggerReason;
   onComplete: () => void;
 }
 
 const AdStageContent: React.FC<{
   durationSeconds: number;
   isAiReadyInBackground: boolean;
+  adReason: AdTriggerReason;
   onComplete: () => void;
-}> = ({ durationSeconds, isAiReadyInBackground, onComplete }) => {
+}> = ({ durationSeconds, isAiReadyInBackground, adReason, onComplete }) => {
   const [remaining, setRemaining] = useState<number>(durationSeconds);
   const [spinAnim] = useState(() => new Animated.Value(0));
   const [pulseAnim] = useState(() => new Animated.Value(0.96));
@@ -86,16 +90,20 @@ const AdStageContent: React.FC<{
     Math.max(0, ((durationSeconds - remaining) / durationSeconds) * 100)
   );
 
+  const isChatInterval = adReason === 'chat_interval';
+
   return (
     <View style={styles.backdrop}>
       <View style={styles.adCard}>
         <View style={styles.adTopBar}>
           <View style={styles.adTagBadge}>
-            <Text style={styles.adTagText}>AD · 복채 스폰서 영상</Text>
+            <Text style={styles.adTagText}>
+              {isChatInterval ? 'AD · 추가 문답 5회 충전 광고' : 'AD · 복채 스폰서 영상'}
+            </Text>
           </View>
           <View style={styles.countdownPill}>
             <Text style={styles.countdownText}>
-              {remaining > 0 ? `${remaining}초 후 점괘 공개` : '점괘 열림!'}
+              {remaining > 0 ? `${remaining}초 후 공수 공개` : '공수 열림!'}
             </Text>
           </View>
         </View>
@@ -118,7 +126,9 @@ const AdStageContent: React.FC<{
           <View style={styles.sponsorBanner}>
             <Text style={styles.sponsorLabel}>PRESENTED BY 지름신 스튜디오 · COMMUTE STUDIO</Text>
             <Text style={styles.sponsorHeadline}>
-              일월성신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다
+              {isChatInterval
+                ? '일월성신 : 현묵(玄墨) — 광고 후 무료 추가 상담 5회가 이어집니다'
+                : '일월성신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다'}
             </Text>
           </View>
         </View>
@@ -130,8 +140,12 @@ const AdStageContent: React.FC<{
         <View style={styles.bottomStatusRow}>
           <Text style={styles.bottomStatusText}>
             {isAiReadyInBackground
-              ? '✨ 8단계 사주 감정서 작성이 완료되었습니다! 곧바로 공개됩니다.'
-              : '🔥 영상을 보시는 동안 뒤에서 사주 원국과 8단계 감정서를 동시에 풀고 있습니다...'}
+              ? isChatInterval
+                ? '✨ 현묵 도사의 공수 답변이 완료되었습니다! 곧바로 공개됩니다.'
+                : '✨ 8단계 사주 감정서 작성이 완료되었습니다! 곧바로 공개됩니다.'
+              : isChatInterval
+                ? '🔥 영상을 보시는 동안 뒤에서 질문에 대한 명리학 공수를 풀고 있습니다...'
+                : '🔥 영상을 보시는 동안 뒤에서 사주 원국과 8단계 감정서를 동시에 풀고 있습니다...'}
           </Text>
         </View>
       </View>
@@ -143,6 +157,7 @@ export const DivinationAdModal: React.FC<Props> = ({
   visible,
   durationSeconds = ADMOB_CONFIG.FALLBACK_VIDEO_DURATION_SECONDS,
   isAiReadyInBackground = false,
+  adReason = 'initial_roast',
   onComplete,
 }) => {
   return (
@@ -151,6 +166,7 @@ export const DivinationAdModal: React.FC<Props> = ({
         <AdStageContent
           durationSeconds={durationSeconds}
           isAiReadyInBackground={isAiReadyInBackground}
+          adReason={adReason}
           onComplete={onComplete}
         />
       ) : null}
