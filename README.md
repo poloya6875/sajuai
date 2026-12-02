@@ -1,6 +1,6 @@
-# 🔥 현묵(玄墨): 초정밀 사주 HARD ROAST (Android / Expo)
+# 🔥 지름신 : 현묵(玄墨) 사주 — 초정밀 사주 HARD ROAST (COMMUTE STUDIO)
 
-정통 명리학(자평진전·적천수·궁통보감)과 현대 실전 명리, 인터넷 사주 속설 교차검증을 결합한 **초정밀 사주 팩트폭격 안드로이드 앱**입니다.
+**COMMUTE STUDIO**의 **「지름신(神)」 통합 앱 시리즈** 공식 라인업으로, 정통 명리학(자평진전·적천수·궁통보감)과 현대 실전 명리, 인터넷 사주 속설 교차검증을 결합한 **초정밀 사주 팩트폭격 모바일·웹 앱**입니다.
 
 ## 📲 바로 다운로드 & 실행 (v3.2.0 — 무료 모드 402 에러 0% 무결점 정통 명리 하이브리드 엔진 탑재)
 - **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v3.2.0)](https://github.com/poloya6875/sajuai/releases/download/v3.2.0/hyunmuk-saju-roast.apk)

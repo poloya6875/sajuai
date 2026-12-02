@@ -116,9 +116,9 @@ const AdStageContent: React.FC<{
             resizeMode="cover"
           />
           <View style={styles.sponsorBanner}>
-            <Text style={styles.sponsorLabel}>SPONSORED BY POLOYA STUDIO</Text>
+            <Text style={styles.sponsorLabel}>PRESENTED BY COMMUTE STUDIO · 지름신 SERIES</Text>
             <Text style={styles.sponsorHeadline}>
-              현묵(玄墨) 무료 신당 사주 — 광고 후 전체 점괘가 무료로 공개됩니다
+              지름신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다
             </Text>
           </View>
         </View>

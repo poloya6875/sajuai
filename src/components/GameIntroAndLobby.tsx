@@ -10,12 +10,14 @@ import {
   Easing,
   ScrollView,
   Platform,
+  Linking,
 } from 'react-native';
 import { DEMO_PRESET_SLOTS, SavedSajuSlot } from '../services/recentSajuStorage';
 import { IntroVideoStage } from './IntroVideoStage';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
+const IMG_STUDIO_LOGO = require('../../assets/characters/commute_studio_logo.jpg');
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
 const IMG_HERO = require('../../assets/characters/master_hero.jpg');
 const IMG_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
@@ -63,19 +65,19 @@ export const GameIntroAndLobby: React.FC<Props> = ({
       Animated.sequence([
         Animated.timing(logoOpacity, {
           toValue: 1,
-          duration: 600,
+          duration: 720,
           useNativeDriver: true,
         }),
-        Animated.delay(700),
+        Animated.delay(1100),
         Animated.timing(logoOpacity, {
           toValue: 0,
-          duration: 420,
+          duration: 480,
           useNativeDriver: true,
         }),
       ]),
       Animated.timing(logoScale, {
-        toValue: 1.04,
-        duration: 1720,
+        toValue: 1.05,
+        duration: 2300,
         easing: Easing.out(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -85,7 +87,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
     const timer = setTimeout(() => {
       setVideoRatio(0);
       setPhase('cinematic_video');
-    }, 1760);
+    }, 2350);
 
     return () => {
       clearTimeout(timer);
@@ -169,7 +171,7 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   }, [ctaPulse, heroFloat, phase, pressBlink, wheelSpin]);
 
   // ---------------------------------------------------------------------------
-  // [1막] 스튜디오 로고 스플래시 (모바일 게임 엔진/스튜디오 로고 감성)
+  // [1막] COMMUTE STUDIO 커스텀 로고 스플래시 ("지름신" 통합 유니버스)
   // ---------------------------------------------------------------------------
   if (phase === 'studio_logo') {
     return (
@@ -188,12 +190,21 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             { opacity: logoOpacity, transform: [{ scale: logoScale }] },
           ]}
         >
-          <View style={styles.studioEmblemCircle}>
-            <Text style={styles.studioEmblemChar}>玄</Text>
+          <Image
+            source={IMG_STUDIO_LOGO}
+            style={styles.studioLogoImg}
+            resizeMode="contain"
+          />
+          <View style={styles.studioUniverseBadge}>
+            <Text style={styles.studioSubEngine}>⚡ 지름신(神) UNIVERSE OFFICIAL</Text>
           </View>
-          <Text style={styles.studioBrandTitle}>POLOYA STUDIO</Text>
-          <Text style={styles.studioSubEngine}>NEO-ORIENTAL DESTINY ENGINE</Text>
         </Animated.View>
+
+        <View style={styles.studioBottomFooter}>
+          <Text style={styles.studioBottomCopy}>
+            © 2026 COMMUTE STUDIO · 지름신(神) SERIES
+          </Text>
+        </View>
       </TouchableOpacity>
     );
   }
@@ -271,10 +282,10 @@ export const GameIntroAndLobby: React.FC<Props> = ({
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.lobbyCenterCol}>
-          {/* 상단 인트로 영상 다시보기 버튼 (사용자 터치이므로 100% 유음 재생!) */}
+          {/* 상단 스튜디오 배지 & 인트로 영상 다시보기 버튼 */}
           <View style={styles.lobbyTopRow}>
             <View style={styles.versionBadge}>
-              <Text style={styles.versionBadgeText}>VER 3.4 · 시네마틱 오프닝 탑재</Text>
+              <Text style={styles.versionBadgeText}>⚡ COMMUTE STUDIO · 지름신 시리즈</Text>
             </View>
             <TouchableOpacity
               style={styles.replayIntroBtn}
@@ -284,11 +295,11 @@ export const GameIntroAndLobby: React.FC<Props> = ({
                 setPhase('cinematic_video');
               }}
             >
-              <Text style={styles.replayIntroText}>🎬 인트로 영상 다시보기</Text>
+              <Text style={styles.replayIntroText}>🎬 인트로 영상</Text>
             </TouchableOpacity>
           </View>
 
-          {/* 중앙 현묵 히어로 & 회전 천문 링 + 게임 타이틀 로고 */}
+          {/* 중앙 현묵 히어로 & 회전 천문 링 + 지름신 통합 타이틀 로고 */}
           <View style={styles.heroShowcase}>
             <Animated.View
               pointerEvents="none"
@@ -302,8 +313,8 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             </Animated.View>
 
             <View style={styles.titlePlaque}>
-              <Text style={styles.gameGenreTag}>정통 천문 만세력 × 보이스 신당 RPG</Text>
-              <Text style={styles.gameMainTitle}>현 묵 (玄墨)</Text>
+              <Text style={styles.gameGenreTag}>지름신(神) 사주편 · 보이스 신당 RPG</Text>
+              <Text style={styles.gameMainTitle}>지름신 : 현묵</Text>
               <Text style={styles.gameSubTitle}>초정밀 사주 HARD ROAST</Text>
             </View>
           </View>
@@ -383,6 +394,22 @@ export const GameIntroAndLobby: React.FC<Props> = ({
               ))}
             </View>
           </View>
+
+          {/* 타이틀 화면 하단 브랜드 & 안내 문구 */}
+          <View style={styles.lobbyFooterBox}>
+            <Text style={styles.lobbyFooterBrand}>
+              © 2026 COMMUTE STUDIO · 지름신(神) 통합 앱 시리즈
+            </Text>
+            <TouchableOpacity
+              onPress={() =>
+                Linking.openURL('https://poloya6875.github.io/sajuai/privacy.html')
+              }
+            >
+              <Text style={styles.lobbyFooterSub}>
+                개인정보처리방침 · 정통 명리학 엔터테인먼트 안내
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
       </ScrollView>
     </ImageBackground>
@@ -392,41 +419,42 @@ export const GameIntroAndLobby: React.FC<Props> = ({
 const styles = StyleSheet.create({
   studioScreen: {
     flex: 1,
-    backgroundColor: '#04050A',
+    backgroundColor: '#000000',
     justifyContent: 'center',
     alignItems: 'center',
   },
   studioCenter: {
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
   },
-  studioEmblemCircle: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    borderWidth: 2,
-    borderColor: '#D4AF37',
-    backgroundColor: '#120E18',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 4,
+  studioLogoImg: {
+    width: 270,
+    height: 270,
   },
-  studioEmblemChar: {
-    color: '#F3CF7A',
-    fontSize: 36,
-    fontWeight: '900',
-  },
-  studioBrandTitle: {
-    color: '#F8FAFC',
-    fontSize: 22,
-    fontWeight: '900',
-    letterSpacing: 5,
+  studioUniverseBadge: {
+    backgroundColor: 'rgba(36, 27, 16, 0.85)',
+    borderWidth: 1,
+    borderColor: 'rgba(212, 175, 55, 0.5)',
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
   },
   studioSubEngine: {
-    color: '#94A3B8',
+    color: '#F3CF7A',
+    fontSize: 11.5,
+    fontWeight: '900',
+    letterSpacing: 2,
+  },
+  studioBottomFooter: {
+    position: 'absolute',
+    bottom: 28,
+    alignItems: 'center',
+  },
+  studioBottomCopy: {
+    color: '#64748B',
     fontSize: 11,
     fontWeight: '700',
-    letterSpacing: 2.5,
+    letterSpacing: 1.5,
   },
 
   cinemaScreen: {
@@ -782,5 +810,22 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 12.5,
     fontWeight: '900',
+  },
+  lobbyFooterBox: {
+    alignItems: 'center',
+    gap: 3,
+    paddingTop: 4,
+    paddingBottom: 10,
+  },
+  lobbyFooterBrand: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  lobbyFooterSub: {
+    color: '#64748B',
+    fontSize: 11,
+    textDecorationLine: 'underline',
   },
 });

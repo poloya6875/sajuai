@@ -1,9 +1,9 @@
 {
   "expo": {
-    "name": "현묵: 초정밀 사주 ROAST",
+    "name": "지름신 : 현묵 사주",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "3.4.0",
+    "version": "3.5.0",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 13,
+      "versionCode": 14,
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",

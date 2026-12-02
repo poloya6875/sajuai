@@ -776,6 +776,9 @@ export default function App() {
               })}
 
               <View style={styles.footerMini}>
+                <Text style={styles.footerBrandText}>
+                  © 2026 COMMUTE STUDIO · 지름신(神) 통합 앱 시리즈
+                </Text>
                 <TouchableOpacity
                   onPress={() =>
                     Linking.openURL('https://poloya6875.github.io/sajuai/privacy.html')
@@ -1095,11 +1098,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   footerMini: {
-    paddingVertical: 8,
+    paddingVertical: 10,
     alignItems: 'center',
+    gap: 3,
+  },
+  footerBrandText: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    fontWeight: '800',
+    letterSpacing: 1.1,
   },
   privacyMiniText: {
-    color: '#475569',
+    color: '#64748B',
     fontSize: 11,
     textDecorationLine: 'underline',
   },
