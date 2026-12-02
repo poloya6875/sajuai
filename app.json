@@ -3,7 +3,7 @@
     "name": "일월성신 : 현묵 사주",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "3.6.0",
+    "version": "3.7.0",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,11 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 15,
+      "versionCode": 16,
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "com.google.android.gms.permission.AD_ID"
+      ],
       "backgroundColor": "#08090F",
       "adaptiveIcon": {
         "backgroundColor": "#08090F",
@@ -44,7 +48,7 @@
       [
         "react-native-google-mobile-ads",
         {
-          "androidAppId": "ca-app-pub-3940256099942544~3347511713",
+          "androidAppId": "ca-app-pub-8922456629898750~8644631871",
           "iosAppId": "ca-app-pub-3940256099942544~1458002511",
           "delayAppMeasurementInit": true
         }

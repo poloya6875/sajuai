@@ -4,6 +4,7 @@ import mobileAds, {
   MaxAdContentRating,
   RewardedAd,
   RewardedAdEventType,
+  RewardedInterstitialAd,
 } from 'react-native-google-mobile-ads';
 import { ADMOB_CONFIG } from '../config/adConfig';
 
@@ -15,6 +16,10 @@ let sdkInitPromise: Promise<void> | null = null;
 let preloadedRewarded: RewardedAd | null = null;
 let isRewardedLoaded = false;
 let isLoadingRewarded = false;
+
+let preloadedRewardedInterstitial: RewardedInterstitialAd | null = null;
+let isRewardedInterstitialLoaded = false;
+let isLoadingRewardedInterstitial = false;
 
 let preloadedInterstitial: InterstitialAd | null = null;
 let isInterstitialLoaded = false;
@@ -66,6 +71,34 @@ function preloadRewarded(): void {
   }
 }
 
+function preloadRewardedInterstitial(): void {
+  if (isLoadingRewardedInterstitial || isRewardedInterstitialLoaded) return;
+  try {
+    isLoadingRewardedInterstitial = true;
+    const rewardedInter = RewardedInterstitialAd.createForAdRequest(
+      ADMOB_CONFIG.ANDROID_REWARDED_INTERSTITIAL_UNIT_ID,
+      { requestNonPersonalizedAdsOnly: false }
+    );
+
+    rewardedInter.addAdEventListener(RewardedAdEventType.LOADED, () => {
+      preloadedRewardedInterstitial = rewardedInter;
+      isRewardedInterstitialLoaded = true;
+      isLoadingRewardedInterstitial = false;
+    });
+
+    rewardedInter.addAdEventListener(AdEventType.ERROR, () => {
+      preloadedRewardedInterstitial = null;
+      isRewardedInterstitialLoaded = false;
+      isLoadingRewardedInterstitial = false;
+    });
+
+    rewardedInter.load();
+  } catch {
+    isLoadingRewardedInterstitial = false;
+    isRewardedInterstitialLoaded = false;
+  }
+}
+
 function preloadInterstitial(): void {
   if (isLoadingInterstitial || isInterstitialLoaded) return;
   try {
@@ -96,7 +129,47 @@ function preloadInterstitial(): void {
 
 export function preloadDivinationVideoAd(): void {
   preloadRewarded();
+  preloadRewardedInterstitial();
   preloadInterstitial();
+}
+
+interface ShowableFullscreenAd {
+  addAdEventListener: (type: AdEventType, listener: () => void) => () => void;
+  show: () => Promise<void>;
+}
+
+function showFullscreenInstance(
+  adInstance: ShowableFullscreenAd,
+  onClearSlot: () => void
+): Promise<AdPlayResult> {
+  return new Promise<AdPlayResult>((resolve) => {
+    let settled = false;
+    const finish = (res: AdPlayResult) => {
+      if (settled) return;
+      settled = true;
+      onClearSlot();
+      setTimeout(() => preloadDivinationVideoAd(), 400);
+      resolve(res);
+    };
+
+    const unsubClose = adInstance.addAdEventListener(AdEventType.CLOSED, () => {
+      unsubClose();
+      unsubErr();
+      finish('shown_native_ad');
+    });
+
+    const unsubErr = adInstance.addAdEventListener(AdEventType.ERROR, () => {
+      unsubClose();
+      unsubErr();
+      finish('use_fallback_modal');
+    });
+
+    adInstance.show().catch(() => {
+      unsubClose();
+      unsubErr();
+      finish('use_fallback_modal');
+    });
+  });
 }
 
 export async function showNativeDivinationVideoAd(): Promise<AdPlayResult> {
@@ -108,82 +181,40 @@ export async function showNativeDivinationVideoAd(): Promise<AdPlayResult> {
       ]);
     }
 
-    // 아직 프리로드 완료 전이면 최대 2.2초 대기 후 보상형 -> 전면 순으로 노출 시도
+    // 아직 프리로드된 광고가 하나도 없으면 최대 2.4초 대기
     if (
       (!isRewardedLoaded || !preloadedRewarded) &&
+      (!isRewardedInterstitialLoaded || !preloadedRewardedInterstitial) &&
       (!isInterstitialLoaded || !preloadedInterstitial)
     ) {
       preloadDivinationVideoAd();
-      await new Promise((r) => setTimeout(r, 2200));
+      await new Promise((r) => setTimeout(r, 2400));
     }
 
-    // 1순위: 고단가 보상형 동영상(Rewarded Video) 노출
+    // 1순위: 최고 단가 보상형 동영상(Rewarded Video)
     if (isRewardedLoaded && preloadedRewarded) {
-      const adInstance = preloadedRewarded;
-      return await new Promise<AdPlayResult>((resolve) => {
-        let settled = false;
-        const finish = (res: AdPlayResult) => {
-          if (settled) return;
-          settled = true;
-          preloadedRewarded = null;
-          isRewardedLoaded = false;
-          isLoadingRewarded = false;
-          setTimeout(() => preloadDivinationVideoAd(), 400);
-          resolve(res);
-        };
-
-        const unsubClose = adInstance.addAdEventListener(AdEventType.CLOSED, () => {
-          unsubClose();
-          unsubErr();
-          finish('shown_native_ad');
-        });
-
-        const unsubErr = adInstance.addAdEventListener(AdEventType.ERROR, () => {
-          unsubClose();
-          unsubErr();
-          finish('use_fallback_modal');
-        });
-
-        adInstance.show().catch(() => {
-          unsubClose();
-          unsubErr();
-          finish('use_fallback_modal');
-        });
+      return await showFullscreenInstance(preloadedRewarded, () => {
+        preloadedRewarded = null;
+        isRewardedLoaded = false;
+        isLoadingRewarded = false;
       });
     }
 
-    // 2순위 폴백: 보상형 인벤토리 부족 시 전면 광고(Interstitial Ad) 노출로 수익 누수 방지
+    // 2순위: 보상형 전면 광고(Rewarded Interstitial)
+    if (isRewardedInterstitialLoaded && preloadedRewardedInterstitial) {
+      return await showFullscreenInstance(preloadedRewardedInterstitial, () => {
+        preloadedRewardedInterstitial = null;
+        isRewardedInterstitialLoaded = false;
+        isLoadingRewardedInterstitial = false;
+      });
+    }
+
+    // 3순위: 일반 전면 광고(Interstitial)
     if (isInterstitialLoaded && preloadedInterstitial) {
-      const interInstance = preloadedInterstitial;
-      return await new Promise<AdPlayResult>((resolve) => {
-        let settled = false;
-        const finish = (res: AdPlayResult) => {
-          if (settled) return;
-          settled = true;
-          preloadedInterstitial = null;
-          isInterstitialLoaded = false;
-          isLoadingInterstitial = false;
-          setTimeout(() => preloadDivinationVideoAd(), 400);
-          resolve(res);
-        };
-
-        const unsubClose = interInstance.addAdEventListener(AdEventType.CLOSED, () => {
-          unsubClose();
-          unsubErr();
-          finish('shown_native_ad');
-        });
-
-        const unsubErr = interInstance.addAdEventListener(AdEventType.ERROR, () => {
-          unsubClose();
-          unsubErr();
-          finish('use_fallback_modal');
-        });
-
-        interInstance.show().catch(() => {
-          unsubClose();
-          unsubErr();
-          finish('use_fallback_modal');
-        });
+      return await showFullscreenInstance(preloadedInterstitial, () => {
+        preloadedInterstitial = null;
+        isInterstitialLoaded = false;
+        isLoadingInterstitial = false;
       });
     }
 
