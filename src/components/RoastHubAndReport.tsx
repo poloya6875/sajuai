@@ -56,7 +56,7 @@ export const RoastHubAndReport: React.FC<Props> = ({
       }\n` +
       `• 구조: ${packet.structure.gyeokguk} / ${packet.structure.strengthLabel}\n` +
       `💥 한 줄 핵심 평:\n“${oneLiner}”\n` +
-      `👉 일월성신 무료 사주 보러가기 (지름신 스튜디오): https://poloya6875.github.io/sajuai/`;
+      `👉 일월성신 무료 사주 앱 설치하기 (지름신 스튜디오): https://play.google.com/store/apps/details?id=com.hyunmuk.sajuroast`;
 
     await Clipboard.setStringAsync(shareText);
     try {
