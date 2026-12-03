@@ -3,7 +3,7 @@
     "name": "일월성신 : 현묵 사주",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "3.7.2",
+    "version": "3.7.3",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 18,
+      "versionCode": 19,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "com.google.android.gms.permission.AD_ID"
