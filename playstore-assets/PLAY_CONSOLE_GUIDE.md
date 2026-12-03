@@ -1,6 +1,6 @@
 # 🚀 Google Play Console 등록 완벽 가이드 — 일월성신 : 현묵 사주 (지름신 스튜디오)
 
-이 폴더(`playstore-assets/`)와 프로젝트 루트에는 **Google Play Console** 비공개 테스트 및 프로덕션 심사를 한 번에 통과할 수 있도록 **실전 AdMob 수익화 키가 장착된 정식 서명 `.aab` 번들(`versionCode: 17`, `v3.7.1`)**, **실시간 접속 가능한 개인정보처리방침 URL**, **규격별 스토어 그래픽 10종 세트**, 그리고 **플레이 콘솔 전 항목(앱 콘텐츠 9개 + 스토어 설정 2개) 클릭·복붙 답안지**가 모두 완비되어 있습니다.
+이 폴더(`playstore-assets/`)와 프로젝트 루트에는 **Google Play Console** 비공개 테스트 및 프로덕션 심사를 한 번에 통과할 수 있도록 **실전 AdMob 수익화 키가 장착된 정식 서명 `.aab` 번들(`versionCode: 18`, `v3.7.2`)**, **실시간 접속 가능한 개인정보처리방침 URL**, **규격별 스토어 그래픽 10종 세트**, 그리고 **플레이 콘솔 전 항목(앱 콘텐츠 9개 + 스토어 설정 2개) 클릭·복붙 답안지**가 모두 완비되어 있습니다.
 
 ---
 
@@ -10,8 +10,8 @@
 
 | 구분 | 경로 / 다운로드 링크 | 비고 |
 | :--- | :--- | :--- |
-| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.7.1/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 17`, `3.7.1`, 실전 AdMob 탑재) |
-| **직접 설치용 APK** | `c:\agy\sajuai\hyunmuk-saju-roast.apk`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.7.1/hyunmuk-saju-roast.apk) | 동일 릴리즈 키 서명 완료 |
+| **Play Console 등록용 AAB** | `c:\agy\sajuai\hyunmuk-saju-roast.aab`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.7.2/hyunmuk-saju-roast.aab) | `com.hyunmuk.sajuroast` (`versionCode: 18`, `3.7.2`, 실전 AdMob + 네이티브 음성인식) |
+| **직접 설치용 APK** | `c:\agy\sajuai\hyunmuk-saju-roast.apk`<br>[직통 다운로드](https://github.com/poloya6875/sajuai/releases/download/v3.7.2/hyunmuk-saju-roast.apk) | 동일 릴리즈 키 서명 완료 |
 | **업로드 서명 키스토어 (백업 필수)** | `c:\agy\sajuai\keystore\sajuai-release.jks` | Alias: `sajuai-upload` / 상세 비밀번호: `keystore/keystore-info.txt` |
 
 ### 📝 출시 노트 (버전 3.6.0 — 복사해서 붙여넣기)
