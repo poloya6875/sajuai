@@ -22,6 +22,8 @@ import {
   WebSpeechSession,
 } from '../services/voiceService';
 
+const LISTENING_HINT = '🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!';
+
 interface Props {
   quickChips: string[];
   placeholder?: string;
@@ -70,7 +72,7 @@ const NativeSpeechMicButton: React.FC<NativeSpeechMicProps> = ({
     sentFinalRef.current = false;
     latestTranscriptRef.current = '';
     setIsListening(true);
-    onHint('🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!');
+    onHint(LISTENING_HINT);
   });
 
   useSpeechRecognitionEvent('result', (event) => {
@@ -95,18 +97,22 @@ const NativeSpeechMicButton: React.FC<NativeSpeechMicProps> = ({
       latestTranscriptRef.current = '';
       onHint(null);
       onFinal(textToSend);
+    } else {
+      onHint(null);
     }
   });
 
   useSpeechRecognitionEvent('error', (event) => {
     setIsListening(false);
     const code = event?.error || '';
-    if (code === 'not-allowed' || code === 'service-not-allowed') {
+    if (code === 'aborted') {
+      onHint(null);
+    } else if (code === 'not-allowed' || code === 'service-not-allowed') {
       onHint('마이크 권한을 허용해야 음성으로 말할 수 있습니다.');
-    } else if (code !== 'aborted' && code !== 'no-speech') {
-      onHint('음성을 명확히 인식하지 못했습니다. 다시 눌러 말씀해 주세요.');
     } else if (code === 'no-speech') {
       onHint('음성이 감지되지 않았습니다. 마이크를 누르고 말씀해 보세요!');
+    } else {
+      onHint('음성을 명확히 인식하지 못했습니다. 다시 눌러 말씀해 주세요.');
     }
   });
 
@@ -118,7 +124,11 @@ const NativeSpeechMicButton: React.FC<NativeSpeechMicProps> = ({
 
     try {
       if (isListening) {
-        ExpoSpeechRecognitionModule.stop();
+        sentFinalRef.current = true;
+        latestTranscriptRef.current = '';
+        ExpoSpeechRecognitionModule.abort();
+        setIsListening(false);
+        onHint(null);
         return;
       }
 
@@ -220,6 +230,7 @@ export const VoicePromptBar: React.FC<Props> = ({
     if (isWebListening) {
       webSpeechRef.current?.stop();
       setIsWebListening(false);
+      setVoiceHint(null);
       return;
     }
 
@@ -230,7 +241,7 @@ export const VoicePromptBar: React.FC<Props> = ({
       return;
     }
 
-    setVoiceHint('🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!');
+    setVoiceHint(LISTENING_HINT);
     setIsWebListening(true);
     const session = startWebSpeechRecognition({
       onInterim: (interim) => {
@@ -250,17 +261,43 @@ export const VoicePromptBar: React.FC<Props> = ({
       },
       onEnd: () => {
         setIsWebListening(false);
+        setVoiceHint((prev) => (prev === LISTENING_HINT ? null : prev));
       },
     });
     webSpeechRef.current = session;
   };
 
+  const handleCancelVoiceBanner = () => {
+    if (Platform.OS === 'web') {
+      webSpeechRef.current?.stop();
+      setIsWebListening(false);
+    } else {
+      try {
+        ExpoSpeechRecognitionModule.abort();
+      } catch {
+        // 무시
+      }
+      setIsNativeRecording(false);
+    }
+    setVoiceHint(null);
+  };
+
+  const visibleVoiceHint =
+    !isRecordingActive && voiceHint === LISTENING_HINT ? null : voiceHint;
+
   return (
     <View style={styles.wrapper}>
-      {voiceHint && (
-        <View style={styles.voiceHintBanner}>
-          <Text style={styles.voiceHintText}>{voiceHint}</Text>
-        </View>
+      {visibleVoiceHint && (
+        <TouchableOpacity
+          style={styles.voiceHintBanner}
+          onPress={handleCancelVoiceBanner}
+          activeOpacity={0.85}
+        >
+          <Text style={styles.voiceHintText}>
+            {visibleVoiceHint}
+            {isRecordingActive ? '  (터치 시 취소)' : ''}
+          </Text>
+        </TouchableOpacity>
       )}
 
       {quickChips.length > 0 && !isRecordingActive && (
