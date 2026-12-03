@@ -225,10 +225,25 @@ export default function App() {
     };
   }, []);
 
+  const messageYMapRef = useRef<Record<string, number>>({});
+  const pendingScrollTopMsgIdRef = useRef<string | null>(null);
+
   const scrollToBottom = () => {
     setTimeout(() => {
       scrollRef.current?.scrollToEnd({ animated: true });
     }, 120);
+  };
+
+  const scrollToMessageStart = (msgId: string) => {
+    pendingScrollTopMsgIdRef.current = msgId;
+    const tryScroll = () => {
+      const targetY = messageYMapRef.current[msgId];
+      if (typeof targetY === 'number') {
+        scrollRef.current?.scrollTo({ y: Math.max(0, targetY - 8), animated: true });
+      }
+    };
+    setTimeout(tryScroll, 120);
+    setTimeout(tryScroll, 380);
   };
 
   const stopAllVoice = async () => {
@@ -290,7 +305,11 @@ export default function App() {
     if (voiceEnabled && options?.speakNow !== false) {
       triggerVoiceForMessage(newMsg.id, text, options?.clipId);
     }
-    scrollToBottom();
+    if (options?.attachSaju || text.length > 140) {
+      scrollToMessageStart(newMsg.id);
+    } else {
+      scrollToBottom();
+    }
   };
 
   const runFullEightStageRoast = async (computedPacket: SajuAnalysisPacket) => {
@@ -536,7 +555,7 @@ export default function App() {
           if (voiceEnabled) {
             triggerVoiceForMessage(replyMsgId, finalReply, followupClip);
           }
-          scrollToBottom();
+          scrollToMessageStart(replyMsgId);
         } catch (e: unknown) {
           const errText = e instanceof Error ? e.message : '응답 지연';
           sayAsHyunmuk(`기류가 잠깐 끊겼다 (${errText}). 다시 한 번 물어봐라.`, 'sigh');
@@ -588,7 +607,7 @@ export default function App() {
       if (voiceEnabled) {
         triggerVoiceForMessage(replyMsgId, finalReply, followupClip);
       }
-      scrollToBottom();
+      scrollToMessageStart(replyMsgId);
     } catch (e: unknown) {
       const errText = e instanceof Error ? e.message : '응답 지연';
       sayAsHyunmuk(`기류가 잠깐 끊겼다 (${errText}). 다시 한 번 물어봐라.`, 'sigh');
@@ -778,7 +797,23 @@ export default function App() {
                 }
 
                 return (
-                  <View key={msg.id} style={styles.masterBlock}>
+                  <View
+                    key={msg.id}
+                    style={styles.masterBlock}
+                    onLayout={(e) => {
+                      const y = e.nativeEvent.layout.y;
+                      messageYMapRef.current[msg.id] = y;
+                      if (pendingScrollTopMsgIdRef.current === msg.id) {
+                        pendingScrollTopMsgIdRef.current = null;
+                        setTimeout(() => {
+                          scrollRef.current?.scrollTo({
+                            y: Math.max(0, y - 8),
+                            animated: true,
+                          });
+                        }, 80);
+                      }
+                    }}
+                  >
                     <View style={styles.masterBubbleRow}>
                       <Image source={IMG_AVATAR} style={styles.chatAvatar} />
                       <View style={styles.masterBubble}>

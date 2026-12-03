@@ -13,6 +13,7 @@
     "expo-haptics": "~58.0.8",
     "expo-linking": "~58.0.17",
     "expo-speech": "~58.0.4",
+    "expo-speech-recognition": "^58.1.2",
     "expo-status-bar": "~58.0.5",
     "expo-video": "~58.0.14",
     "expo-web-browser": "~58.1.0",

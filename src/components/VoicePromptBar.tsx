@@ -7,22 +7,18 @@ import {
   StyleSheet,
   ScrollView,
   Platform,
-  ActivityIndicator,
   Animated,
+  Keyboard,
 } from 'react-native';
 import {
-  useAudioRecorder,
-  useAudioRecorderState,
-  RecordingPresets,
-  requestRecordingPermissionsAsync,
-  setAudioModeAsync,
-} from 'expo-audio';
+  ExpoSpeechRecognitionModule,
+  useSpeechRecognitionEvent,
+} from 'expo-speech-recognition';
 import * as Haptics from 'expo-haptics';
 import {
   isWebSpeechRecognitionSupported,
   startWebSpeechRecognition,
   stopHyunmukSpeech,
-  transcribeNativeAudioUri,
   WebSpeechSession,
 } from '../services/voiceService';
 
@@ -34,29 +30,29 @@ interface Props {
   onSendPrompt: (text: string, fromVoice?: boolean) => void;
 }
 
-interface NativeMicProps {
+interface NativeSpeechMicProps {
   disabled: boolean;
-  directGeminiKey: string | null;
-  onRecordingChange: (active: boolean) => void;
+  onListeningChange: (active: boolean) => void;
   onHint: (msg: string | null) => void;
-  onTranscript: (text: string) => void;
+  onInterim: (text: string) => void;
+  onFinal: (text: string) => void;
 }
 
-const NativeMicButton: React.FC<NativeMicProps> = ({
+const NativeSpeechMicButton: React.FC<NativeSpeechMicProps> = ({
   disabled,
-  directGeminiKey,
-  onRecordingChange,
+  onListeningChange,
   onHint,
-  onTranscript,
+  onInterim,
+  onFinal,
 }) => {
-  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [isListening, setIsListening] = useState(false);
   const [pulseAnim] = useState(() => new Animated.Value(1));
-  const nativeRecorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
-  const recorderState = useAudioRecorderState(nativeRecorder);
+  const latestTranscriptRef = useRef<string>('');
+  const sentFinalRef = useRef<boolean>(false);
 
   useEffect(() => {
-    onRecordingChange(recorderState.isRecording);
-    if (!recorderState.isRecording) {
+    onListeningChange(isListening);
+    if (!isListening) {
       pulseAnim.setValue(1);
       return;
     }
@@ -68,70 +64,95 @@ const NativeMicButton: React.FC<NativeMicProps> = ({
     );
     loop.start();
     return () => loop.stop();
-  }, [onRecordingChange, pulseAnim, recorderState.isRecording]);
+  }, [isListening, onListeningChange, pulseAnim]);
+
+  useSpeechRecognitionEvent('start', () => {
+    sentFinalRef.current = false;
+    latestTranscriptRef.current = '';
+    setIsListening(true);
+    onHint('🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!');
+  });
+
+  useSpeechRecognitionEvent('result', (event) => {
+    const transcript = (event.results?.[0]?.transcript || '').trim();
+    if (!transcript) return;
+    latestTranscriptRef.current = transcript;
+    onInterim(transcript);
+
+    if (event.isFinal && !sentFinalRef.current) {
+      sentFinalRef.current = true;
+      setIsListening(false);
+      onHint(null);
+      onFinal(transcript);
+    }
+  });
+
+  useSpeechRecognitionEvent('end', () => {
+    setIsListening(false);
+    if (!sentFinalRef.current && latestTranscriptRef.current) {
+      sentFinalRef.current = true;
+      const textToSend = latestTranscriptRef.current;
+      latestTranscriptRef.current = '';
+      onHint(null);
+      onFinal(textToSend);
+    }
+  });
+
+  useSpeechRecognitionEvent('error', (event) => {
+    setIsListening(false);
+    const code = event?.error || '';
+    if (code === 'not-allowed' || code === 'service-not-allowed') {
+      onHint('마이크 권한을 허용해야 음성으로 말할 수 있습니다.');
+    } else if (code !== 'aborted' && code !== 'no-speech') {
+      onHint('음성을 명확히 인식하지 못했습니다. 다시 눌러 말씀해 주세요.');
+    } else if (code === 'no-speech') {
+      onHint('음성이 감지되지 않았습니다. 마이크를 누르고 말씀해 보세요!');
+    }
+  });
 
   const handlePress = async () => {
-    if (disabled || isTranscribing) return;
+    if (disabled) return;
+    Keyboard.dismiss();
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     await stopHyunmukSpeech();
 
     try {
-      if (recorderState.isRecording) {
-        await nativeRecorder.stop();
-        const uri = nativeRecorder.uri;
-        if (!uri) {
-          onHint('녹음 파일을 찾을 수 없습니다. 다시 시도해 주세요.');
-          return;
-        }
-        setIsTranscribing(true);
-        onHint('✨ 음성을 분석하여 현묵에게 전달 중...');
-        try {
-          const text = await transcribeNativeAudioUri(uri, directGeminiKey);
-          onHint(null);
-          if (text) onTranscript(text);
-        } catch (err) {
-          onHint(err instanceof Error ? err.message : '음성 변환에 실패했습니다.');
-        } finally {
-          setIsTranscribing(false);
-        }
-      } else {
-        const perm = await requestRecordingPermissionsAsync();
-        if (!perm.granted) {
-          onHint('마이크 권한을 허용해야 음성으로 말할 수 있습니다.');
-          return;
-        }
-        await setAudioModeAsync({
-          allowsRecording: true,
-          playsInSilentMode: true,
-        });
-        await nativeRecorder.prepareToRecordAsync();
-        nativeRecorder.record();
-        onHint('🔴 말씀하신 뒤 마이크(⏹️) 버튼을 한 번 더 누르면 바로 전송됩니다!');
+      if (isListening) {
+        ExpoSpeechRecognitionModule.stop();
+        return;
       }
+
+      const perm = await ExpoSpeechRecognitionModule.requestPermissionsAsync();
+      if (!perm.granted) {
+        onHint('마이크 및 음성 인식 권한을 허용해 주세요.');
+        return;
+      }
+
+      if (!ExpoSpeechRecognitionModule.isRecognitionAvailable()) {
+        onHint('이 기기에서는 음성 인식 서비스를 사용할 수 없습니다.');
+        return;
+      }
+
+      ExpoSpeechRecognitionModule.start({
+        lang: 'ko-KR',
+        interimResults: true,
+        continuous: false,
+      });
     } catch {
-      onHint('마이크 시작 중 오류가 발생했습니다.');
+      setIsListening(false);
+      onHint('음성 인식을 시작하지 못했습니다. 다시 시도해 주세요.');
     }
   };
 
   return (
     <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
       <TouchableOpacity
-        style={[
-          styles.micBtn,
-          recorderState.isRecording && styles.micBtnRecording,
-          isTranscribing && styles.micBtnBusy,
-        ]}
+        style={[styles.micBtn, isListening && styles.micBtnRecording]}
         onPress={handlePress}
-        disabled={disabled || isTranscribing}
+        disabled={disabled}
         activeOpacity={0.85}
       >
-        {isTranscribing ? (
-          <ActivityIndicator size="small" color="#F3CF7A" />
-        ) : (
-          <Text style={styles.micIconText}>
-            {recorderState.isRecording ? '⏹️' : '🎙️'}
-          </Text>
-        )}
+        <Text style={styles.micIconText}>{isListening ? '⏹️' : '🎙️'}</Text>
       </TouchableOpacity>
     </Animated.View>
   );
@@ -278,28 +299,17 @@ export const VoicePromptBar: React.FC<Props> = ({
               <Text style={styles.micIconText}>{isWebListening ? '⏹️' : '🎙️'}</Text>
             </TouchableOpacity>
           </Animated.View>
-        ) : (directGeminiKey || '').trim() ? (
-          <NativeMicButton
-            disabled={disabled}
-            directGeminiKey={directGeminiKey}
-            onRecordingChange={setIsNativeRecording}
-            onHint={showTempHint}
-            onTranscript={(text) => onSendPrompt(text, true)}
-          />
         ) : (
-          <TouchableOpacity
-            style={styles.micBtn}
+          <NativeSpeechMicButton
             disabled={disabled}
-            activeOpacity={0.85}
-            onPress={async () => {
-              triggerHaptic();
-              await stopHyunmukSpeech();
-              inputRef.current?.focus();
-              showTempHint('🎙️ 올라온 키보드 상단의 마이크(🎤) 버튼을 누르면 기기 무료 음성인식으로 바로 말할 수 있습니다!');
+            onListeningChange={setIsNativeRecording}
+            onHint={showTempHint}
+            onInterim={(interim) => setDraftText(interim)}
+            onFinal={(finalText) => {
+              setDraftText('');
+              onSendPrompt(finalText, true);
             }}
-          >
-            <Text style={styles.micIconText}>🎙️</Text>
-          </TouchableOpacity>
+          />
         )}
 
         <TextInput

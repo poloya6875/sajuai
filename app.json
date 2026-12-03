@@ -3,7 +3,7 @@
     "name": "일월성신 : 현묵 사주",
     "slug": "sajuai-hard-roast",
     "scheme": "sajuai",
-    "version": "3.7.1",
+    "version": "3.7.2",
     "orientation": "portrait",
     "icon": "./assets/characters/master_roast_avatar.png",
     "userInterfaceStyle": "dark",
@@ -18,7 +18,7 @@
     },
     "android": {
       "package": "com.hyunmuk.sajuroast",
-      "versionCode": 17,
+      "versionCode": 18,
       "permissions": [
         "android.permission.RECORD_AUDIO",
         "com.google.android.gms.permission.AD_ID"
@@ -37,6 +37,13 @@
     "plugins": [
       "expo-web-browser",
       "expo-video",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "현묵 도사에게 음성으로 생년월일과 사주 질문을 말하기 위해 마이크 권한을 허용해 주세요.",
+          "speechRecognitionPermission": "말씀하신 내용을 한국어 텍스트로 바로 인식하기 위해 음성 인식 권한을 허용해 주세요."
+        }
+      ],
       [
         "expo-audio",
         {
