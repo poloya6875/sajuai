@@ -388,7 +388,7 @@ const styles = StyleSheet.create({
     borderTopColor: '#23273D',
     paddingHorizontal: 12,
     paddingTop: 8,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 12,
+    paddingBottom: Platform.OS === 'ios' ? 10 : 8,
     gap: 8,
   },
   voiceHintBanner: {

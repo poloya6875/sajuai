@@ -7,12 +7,13 @@ import {
   Image,
   TouchableOpacity,
   KeyboardAvoidingView,
+  Keyboard,
   Platform,
-  SafeAreaView,
   StatusBar as RNStatusBar,
   Modal,
   Linking,
 } from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
@@ -133,8 +134,10 @@ function buildCompactSajuSummaryForChat(p: SajuAnalysisPacket): string {
   ].join('\n');
 }
 
-export default function App() {
+function AppMain() {
+  const insets = useSafeAreaInsets();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const [androidKeyboardHeight, setAndroidKeyboardHeight] = useState<number>(0);
 
   // 게임 인트로 & 타이틀 첫 화면(PRESS START + 최근 5개 사주 슬롯) 상태
   const [screenMode, setScreenMode] = useState<'intro_lobby' | 'shrine_main'>('intro_lobby');
@@ -685,9 +688,47 @@ export default function App() {
     ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주 · ${packet.structure.gyeokguk} · ${packet.structure.strengthLabel}`
     : formatDraftStatusBadge(draft);
 
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const showSub = Keyboard.addListener('keyboardDidShow', (e) => {
+      const kbHeight = e?.endCoordinates?.height ?? 0;
+      setAndroidKeyboardHeight(kbHeight > 0 ? kbHeight : 0);
+      setTimeout(() => {
+        if (!packet) {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        }
+      }, 100);
+    });
+    const hideSub = Keyboard.addListener('keyboardDidHide', () => {
+      setAndroidKeyboardHeight(0);
+    });
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, [packet]);
+
+  const topInset =
+    Platform.OS === 'android'
+      ? Math.max(insets.top, RNStatusBar.currentHeight ?? 24)
+      : insets.top;
+  const navBarBottomInset =
+    Platform.OS === 'android' ? Math.max(insets.bottom, 16) : insets.bottom;
+  const bottomContainerPadding =
+    Platform.OS === 'android'
+      ? androidKeyboardHeight > 0
+        ? androidKeyboardHeight + 4
+        : navBarBottomInset
+      : insets.bottom;
+
   if (screenMode === 'intro_lobby') {
     return (
-      <SafeAreaView style={styles.safeArea}>
+      <View
+        style={[
+          styles.safeArea,
+          { paddingTop: topInset, paddingBottom: navBarBottomInset },
+        ]}
+      >
         <StatusBar style="light" />
         <GameIntroAndLobby
           recentSlots={recentSlots}
@@ -699,12 +740,17 @@ export default function App() {
             setRecentSlots(next);
           }}
         />
-      </SafeAreaView>
+      </View>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <View
+      style={[
+        styles.safeArea,
+        { paddingTop: topInset, paddingBottom: bottomContainerPadding },
+      ]}
+    >
       <StatusBar style="light" />
       <KeyboardAvoidingView
         style={styles.flexOne}
@@ -943,7 +989,7 @@ export default function App() {
           onRequestClose={() => setShowManualModal(false)}
         >
           <View style={styles.modalBackdrop}>
-            <View style={styles.modalSheet}>
+            <View style={[styles.modalSheet, { paddingBottom: Math.max(18, bottomContainerPadding) }]}>
               <View style={styles.modalHeader}>
                 <Text style={styles.modalTitle}>📋 수동으로 출생 정보 정확히 넣기</Text>
                 <TouchableOpacity
@@ -1031,7 +1077,15 @@ export default function App() {
           }}
         />
       </KeyboardAvoidingView>
-    </SafeAreaView>
+    </View>
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AppMain />
+    </SafeAreaProvider>
   );
 }
 
@@ -1039,7 +1093,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: '#07080F',
-    paddingTop: Platform.OS === 'android' ? (RNStatusBar.currentHeight ?? 28) : 0,
   },
   flexOne: {
     flex: 1,
