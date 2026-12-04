@@ -1,6 +1,10 @@
 const fs = require('fs');
 const path = require('path');
-const { withGradleProperties, withDangerousMod } = require('expo/config-plugins');
+const {
+  withGradleProperties,
+  withDangerousMod,
+  withMainActivity,
+} = require('expo/config-plugins');
 
 const SAFE_PROGUARD_RULES = `
 # --- Keep WorkManager / Room / Startup / Google Mobile Ads / Expo Modules ---
@@ -51,6 +55,29 @@ module.exports = function withSafeReleaseBuild(config) {
       return cfg;
     },
   ]);
+
+  // Android 15/16 Edge-to-Edge WindowInsets:
+  // Reserve exact systemBars (status bar + 3-button/gesture nav bar) & IME keyboard space on root view.
+  config = withMainActivity(config, (cfg) => {
+    let contents = cfg.modResults.contents;
+    if (!contents.includes('WindowInsetsCompat.Type.ime()')) {
+      const insetSnippet = `super.onCreate(null)
+    window.decorView.setBackgroundColor(android.graphics.Color.parseColor("#07080F"))
+    val contentRoot = findViewById<android.view.View>(android.R.id.content)
+    androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(contentRoot) { v, insets ->
+      val bars = insets.getInsets(
+        androidx.core.view.WindowInsetsCompat.Type.systemBars() or
+          androidx.core.view.WindowInsetsCompat.Type.ime()
+      )
+      v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+      insets
+    }
+    androidx.core.view.ViewCompat.requestApplyInsets(contentRoot)`;
+      contents = contents.replace('super.onCreate(null)', insetSnippet);
+      cfg.modResults.contents = contents;
+    }
+    return cfg;
+  });
 
   return config;
 };
