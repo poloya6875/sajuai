@@ -2,10 +2,10 @@
 
 **지름신 스튜디오 (COMMUTE STUDIO)**의 공식 타이틀로, 해·달·별의 천기(일월성신)를 읽는 오차 0분 천문 만세력과 정통 명리학(자평진전·적천수·궁통보감), 현대 실전 명리를 결합한 **초정밀 사주 팩트폭격 모바일·웹 앱**입니다.
 
-## 📲 바로 다운로드 & 실행 (v3.7.4 — 안드로이드 3버튼 네비게이션바 겹침 & 키보드 가림 긴급 패치)
-- **🏪 Google Play 스토어 업로드용(`.aab`) 원클릭 다운로드:** [hyunmuk-saju-roast.aab (v3.7.4)](https://github.com/poloya6875/sajuai/releases/download/v3.7.4/hyunmuk-saju-roast.aab)
-- **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v3.7.4)](https://github.com/poloya6875/sajuai/releases/download/v3.7.4/hyunmuk-saju-roast.apk)
-- **🏷️ GitHub 릴리즈 페이지:** https://github.com/poloya6875/sajuai/releases/tag/v3.7.4
+## 📲 바로 다운로드 & 실행 (v3.8.0 — 무료 실시간 AI 자유대화 Groq 120B/Qwen 27B 서버 연동 · 삼재 계산기 탑재)
+- **🏪 Google Play 스토어 업로드용(`.aab`) 원클릭 다운로드:** [hyunmuk-saju-roast.aab (v3.8.0)](https://github.com/poloya6875/sajuai/releases/download/v3.8.0/hyunmuk-saju-roast.aab)
+- **📦 안드로이드 앱(`.apk`) 원클릭 다운로드:** [hyunmuk-saju-roast.apk (v3.8.0)](https://github.com/poloya6875/sajuai/releases/download/v3.8.0/hyunmuk-saju-roast.apk)
+- **🏷️ GitHub 릴리즈 페이지:** https://github.com/poloya6875/sajuai/releases/tag/v3.8.0
 - **🌐 모바일·PC 라이브 웹 버전:** https://poloya6875.github.io/sajuai/
 
 ## 핵심 특징
