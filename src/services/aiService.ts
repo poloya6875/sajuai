@@ -592,7 +592,11 @@ ${recentHistory || '(첫 후속 질문)'}
     // 내장 명리 대화 엔진 자동 전환
   }
 
-  const localReply = buildMasterFollowupReply(params.packet, params.question);
+  const localReply = buildMasterFollowupReply(
+    params.packet,
+    params.question,
+    params.history
+  );
   params.onStreamUpdate?.(localReply);
   return localReply;
 }

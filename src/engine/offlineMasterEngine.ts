@@ -266,71 +266,341 @@ export function buildMasterEightStageReport(packet: SajuAnalysisPacket): string 
   ].join('\n');
 }
 
+const BRANCH_ORDER = ['자', '축', '인', '묘', '진', '사', '오', '미', '신', '유', '술', '해'] as const;
+const ZODIAC_NAME: Record<string, string> = {
+  자: '쥐띠', 축: '소띠', 인: '호랑이띠', 묘: '토끼띠', 진: '용띠', 사: '뱀띠',
+  오: '말띠', 미: '양띠', 신: '원숭이띠', 유: '닭띠', 술: '개띠', 해: '돼지띠',
+};
+
+function computeSamjaeStatus(birthYearBranch: string, currentYear: number): {
+  zodiac: string;
+  isSamjaeNow: boolean;
+  stageLabel: string;
+  startYear: number;
+  endYear: number;
+  exitYear: number;
+} {
+  // 삼합별 삼재 지지 3개 (들삼재, 눌삼재, 날삼재)
+  let samjaeBranches: [string, string, string] = ['사', '오', '미'];
+  if (['인', '오', '술'].includes(birthYearBranch)) samjaeBranches = ['신', '유', '술'];
+  else if (['사', '유', '축'].includes(birthYearBranch)) samjaeBranches = ['해', '자', '축'];
+  else if (['신', '자', '진'].includes(birthYearBranch)) samjaeBranches = ['인', '묘', '진'];
+
+  const branchOfYear = (yr: number) => BRANCH_ORDER[((yr - 4) % 12 + 12) % 12];
+  const curBranch = branchOfYear(currentYear);
+  const idx = samjaeBranches.indexOf(curBranch);
+
+  // 현재 연도 기준 가장 가까운(진행 중이거나 다가올) 삼재 3년 구간 계산
+  let startYear = currentYear;
+  if (idx >= 0) {
+    startYear = currentYear - idx;
+  } else {
+    for (let y = currentYear + 1; y <= currentYear + 12; y++) {
+      if (branchOfYear(y) === samjaeBranches[0]) {
+        startYear = y;
+        break;
+      }
+    }
+  }
+  const endYear = startYear + 2;
+  const exitYear = startYear + 3;
+  const stageMap = ['들삼재(1년차)', '눌삼재(2년차)', '날삼재(3년차)'];
+
+  return {
+    zodiac: ZODIAC_NAME[birthYearBranch] ?? `${birthYearBranch}띠`,
+    isSamjaeNow: idx >= 0,
+    stageLabel: idx >= 0 ? stageMap[idx] : '삼재 아님',
+    startYear,
+    endYear,
+    exitYear,
+  };
+}
+
+function pickUnseenVariant(
+  candidates: string[],
+  history: { role: 'user' | 'assistant'; text: string }[]
+): string {
+  const pastReplies = history
+    .filter((m) => m.role === 'assistant')
+    .map((m) => m.text);
+
+  for (const cand of candidates) {
+    const sig = cand.slice(0, 32);
+    if (!pastReplies.some((p) => p.includes(sig))) {
+      return cand;
+    }
+  }
+  // 모든 후보가 이미 쓰였다면 대화 턴 수에 따라 순환하되 앞부분을 맥락에 맞게 변주
+  const picked = candidates[pastReplies.length % candidates.length];
+  return `아까 짚어준 흐름에 한 꺼풀 더 덧대어 일러주마.\n\n${picked}`;
+}
+
 /**
  * 후속 티키타카 대화 질문에 대해 외부 서버 장애(402/503) 시에도
- * 의뢰인의 확정 사주 원국·대운·세운을 근거로 즉답하는 현묵 도사 로컬 대화 엔진
+ * 의뢰인의 확정 사주 원국·대운·세운·삼재와 대화 이력을 근거로
+ * 절대 같은 말을 반복하지 않고 즉답하는 현묵 도사 로컬 대화 엔진
  */
 export function buildMasterFollowupReply(
   packet: SajuAnalysisPacket,
-  question: string
+  question: string,
+  history: { role: 'user' | 'assistant'; text: string }[] = []
 ): string {
-  const q = question || '';
+  const q = (question || '').trim();
   const { pillars, structure, currentDaeun, seunList, interactions } = packet;
   const tg = countTenGodGroups(packet);
   const yongsin = structure.eokbuCandidates.join('·');
   const thisYear = seunList.find((s) => s.isThisYear) ?? seunList[1];
+  const nextYear = seunList.find((s) => thisYear && s.year === thisYear.year + 1);
+  const curYearNum = thisYear?.year ?? new Date().getFullYear();
   const stemRoast = STEM_CHARACTER_ROAST[pillars.day.stem.ko] ?? STEM_CHARACTER_ROAST['갑'];
+  const samjae = computeSamjaeStatus(pillars.year.branch.ko, curYearNum);
+  const relationsText =
+    [...interactions.stemRelations, ...interactions.branchRelations].slice(0, 2).join(', ') ||
+    '원국 내부 기운 마찰';
 
-  if (/연애|결혼|남자|여자|이성|배우자|궁합|이별|썸|사랑|애인/.test(q)) {
-    return [
-      `쯧… 결국 사람 인연과 연애 문제로 속이 시커멓게 타들어 가고 있었구나!`,
-      `네 사주의 배우자궁인 **일지 ${pillars.day.branch.ko}(${pillars.day.branch.hanja} · ${pillars.day.branchTenGod})** 자리와 [${[...interactions.branchRelations].slice(0, 2).join(', ') || '독립 기운'}] 흐름을 대조해 보면, 너는 처음엔 다 맞춰줄 것처럼 굴다가도 내 기준에 어긋나면 속으로 점수를 깎고 한순간에 문을 닫아버리는 버릇이 인연을 꼬이게 만든다.`,
-      `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}** 흐름에서는 외로움이나 오기로 급하게 잡은 인연은 독이 되기 쉬우니, 화려한 말발보다 감정 기복이 적고 네 용신 기운(**${yongsin}**)처럼 묵직하게 완충해 주는 사람을 골라야 평안하렷다!`,
-      `명심하거라, 상대가 내 속마음을 알아서 맞춰주길 바라는 시험을 멈추는 날 비로소 진짜 인연이 남는 법이다!`,
-    ].join('\n\n');
+  // 1. 삼재 종료 시기 / 언제 끝나냐
+  if (/삼재.*(끝|언제|벗어|지나|탈출|나가)|언제.*삼재/.test(q)) {
+    const candidates = [
+      samjae.isSamjaeNow
+        ? [
+            `정확히 날짜 끊어 주마! 너는 **${samjae.zodiac}(${pillars.year.branch.ko}년생)**라 **${samjae.startYear}년(들삼재) → ${samjae.startYear + 1}년(눌삼재) → ${samjae.endYear}년(날삼재)**이 삼재 3년 구간이고, 올해 ${curYearNum}년은 딱 **${samjae.stageLabel}**에 걸려 있다.`,
+            `그러니 삼재가 완전히 걷히는 시점은 **${samjae.endYear}년 날삼재를 지나 ${samjae.exitYear}년 입춘(2월 초)**부터다! 다만 날삼재 하반기로 갈수록 악재의 강도는 서서히 빠지니 지금부터 체력·현금만 지킨다면 크게 무너질 일은 없다.`,
+            `명심하거라 — 삼재는 피한다고 없어지는 게 아니라, 무리한 보증·투자·감정 싸움만 끊어내면 오히려 **복삼재(福三災)**로 뒤집혀 지나가는 법이다!`,
+          ].join('\n\n')
+        : [
+            `허어, 이 사람아! 헛소문에 괜히 겁부터 집어먹었구나! 네 **${samjae.zodiac}(${pillars.year.branch.ko}년생)** 기준으로 올해 ${curYearNum}년은 **삼재가 아니다!**`,
+            `네 다음 삼재 구간은 한참 뒤인 **${samjae.startYear}~${samjae.endYear}년**이니 삼재 핑계는 당장 집어치우거라. 요즘 일이 꼬였다면 삼재 탓이 아니라 올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '세운'}**이 네 원국의 [${relationsText}] 자리를 건드렸기 때문이다!`,
+            `올해 하반기를 지나 **${nextYear ? `${nextYear.year}년 ${nextYear.ganjiKo}` : '내년'}** 입춘부터 기류가 확 바뀌니, 지금은 남 탓·삼재 탓 말고 네 용신(**${yongsin}**) 방향부터 챙기거라!`,
+          ].join('\n\n'),
+      [
+        `삼재 끝날 날만 달력에 동그라미 치고 앉아 있으면 시간만 버리는 법이다!`,
+        `${samjae.isSamjaeNow ? `네 ${samjae.zodiac} 삼재는 **${samjae.endYear}년**이 마지막 고비이고 **${samjae.exitYear}년 입춘**에 완전히 막이 내린다.` : `올해 ${curYearNum}년은 애초에 네 삼재가 아니며, 다음 삼재는 **${samjae.startYear}년**에나 돌아온다.`}`,
+        `진짜 중요한 건 삼재 간판이 아니라 네 **${currentDaeun ? `${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '현재 대운'}**과 **${yongsin}** 용신 관리다. 큰 계약과 인간관계 정리만 차분히 넘기면 내년 봄부터는 숨통이 확 트일 것이렷다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
   }
 
-  if (/돈|재물|부자|이직|취업|사업|직장|승진|투자|주식|코인|연봉|금전/.test(q)) {
-    return [
-      `허어, 돈줄과 밥줄, 움직여야 할 때가 궁금하단 말이렷다!`,
-      `네 사주는 **${structure.gyeokguk} · ${structure.strengthLabel}(${structure.supportScore}점)** 구조라, ${tg.siksang >= 1.5 ? '남이 시키는 틀에 박힌 일만 하면 병이 나고 네 전문 기술과 기획력·언변으로 직접 성과를 만들어낼 때 재물복이 크게 터진다.' : '감정적으로 직장을 박차고 나오거나 무리하게 레버리지를 쓰기보다, 확실한 자격·문서·시스템 안에서 권한을 넓혀 갈 때 돈이 차곡차곡 쌓이는 그릇이다.'}`,
-      `올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '세운'}**에는 성급하게 판을 다 엎는 묻지마 퇴사나 단기 투기는 금물이며, 이직·확장을 노린다면 철저히 계약 조건과 실익 문서를 먼저 손에 쥔 뒤 움직여야 뒤탈이 없다!`,
-      `내 공수 똑바로 새겨라 — 네 용신인 **[${yongsin}]** 기운처럼 차갑게 계산하고 묶어 둔 돈만이 진짜 네 재산으로 남는다!`,
-    ].join('\n\n');
+  // 2. 삼재 / 액운 / 안 좋은 일 / 힘들다 / 슬럼프
+  if (/삼재|액운|안\s*좋|재수|꼬이|힘들|우울|지쳐|슬럼프|망했|악재|사고|구설/.test(q)) {
+    const candidates = [
+      [
+        `쯧… 마음고생이 꽤 깊었구나. 네가 **${samjae.zodiac}(${pillars.year.branch.ko}년생)**이니 삼재부터 딱 짚어 주마 — 올해 ${curYearNum}년은 **${samjae.stageLabel}**${samjae.isSamjaeNow ? `(${samjae.startYear}~${samjae.endYear}년 삼재 기간)` : ' 구간으로, 사실 삼재 자체보다 세운의 충돌이 더 크게 작용하고 있다'}.`,
+        `네 **${pillars.day.ganjiKo}일주(${structure.gyeokguk})** 원국에 올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '세운'}** 기운이 들어오면서 [${relationsText}]가 자극받아 예상치 못한 변수나 사람 스트레스가 연달아 터진 것이다.`,
+        `이럴 때 억지로 판을 뒤집으려 들면 늪에 더 깊이 빠진다! 당분간은 **새 동업·큰 투자·감정적 단절** 세 가지만 딱 멈추고, 네 용신 기운인 **[${yongsin}]**으로 숨을 고르며 수비 모드로 버티는 게 최상의 개운법이렷다.`,
+      ].join('\n\n'),
+      [
+        `안 좋은 일이 겹치니 세상이 다 네 편이 아닌 것 같지? 그래도 명리학적으로 보면 악재가 몰아치는 해는 낡은 껍질을 강제로 털어내는 시기이기도 하다.`,
+        `지금 지나는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo} 대운` : '현재 대운'}**과 올해 **${thisYear ? `${thisYear.ganjiKo}` : '세운'}**이 맞물려 네 약점인 "${stemRoast.blindspot.slice(0, 48)}…" 부분을 정면으로 시험하고 있구나.`,
+        `사람 때문에 속 썩는 일은 올해 안에 정리될 인연이 떨어져 나가는 과정이니 억지로 붙잡지 마라. 내 몸과 현금 흐름만 지켜내면 **${nextYear ? `${nextYear.year}년(${nextYear.ganjiKo})` : '내년'}**부터는 분명히 반등의 물길이 열린다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
   }
 
+  // 3. 이별 / 재회 / 전남친 / 전여친
+  if (/이별|헤어|재회|전남친|전여친|연락|미련|차였|바람/.test(q)) {
+    const candidates = [
+      [
+        `허어… 끊어진 인연의 끝자락을 아직도 손에 쥐고 피를 흘리고 있구나!`,
+        `네 배우자궁 **일지 ${pillars.day.branch.ko}(${pillars.day.branchTenGod})**와 [${relationsText}] 구조를 보면, 너는 정이 깊으면서도 한 번 상처받으면 자존심 때문에 진심을 거꾸로 말하는 버릇이 있다. 지금 재회를 고민한다면 그 사람이 진짜 내 짝이어서인지, 아니면 진 것 같은 억울함과 외로움 때문인지부터 냉정히 가려야 한다!`,
+        `올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 억지로 붙잡은 인연은 같은 이유로 두 번 깨지기 쉬우니, 상대가 먼저 진정성 있게 다가오지 않는다면 깔끔하게 손 털고 네 용신(**${yongsin}**)에 맞는 새 인연을 맞는 게 백 배 낫다!`,
+      ].join('\n\n'),
+      [
+        `지나간 인연에 미련을 두는 순간, 앞으로 들어올 귀인의 자리까지 네 손으로 막아버리는 꼴이 된다!`,
+        `네 **${pillars.day.ganjiKo}일주**는 한 번 마음을 꺾고 돌아서면 회복하는 데 시간이 오래 걸리지만, 막상 끊어내고 나면 이전보다 훨씬 단단해지는 팔자다. 감정 소모만 반복하는 연락은 오늘부로 접고, 네 일과 일상을 먼저 세우거라!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 4. 연애 / 결혼 / 배우자 / 궁합
+  if (/연애|결혼|남자|여자|이성|배우자|궁합|썸|사랑|애인|소개팅/.test(q)) {
+    const candidates = [
+      [
+        `쯧… 결국 사람 인연과 연애 문제로 속이 시커멓게 타들어 가고 있었구나!`,
+        `네 사주의 배우자궁인 **일지 ${pillars.day.branch.ko}(${pillars.day.branch.hanja} · ${pillars.day.branchTenGod})** 자리와 [${relationsText}] 흐름을 대조해 보면, 너는 처음엔 다 맞춰줄 것처럼 굴다가도 내 기준에 어긋나면 속으로 점수를 깎고 한순간에 문을 닫아버리는 버릇이 인연을 꼬이게 만든다.`,
+        `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}** 흐름에서는 외로움이나 오기로 급하게 잡은 인연은 독이 되기 쉬우니, 화려한 말발보다 감정 기복이 적고 네 용신 기운(**${yongsin}**)처럼 묵직하게 완충해 주는 사람을 골라야 평안하렷다!`,
+      ].join('\n\n'),
+      [
+        `연애운이 안 풀리는 진짜 이유를 한 꺼풀 더 까발려 주마!`,
+        `네 사주는 **${structure.strengthLabel}(${structure.supportScore}점)** 성향이라, 상대가 나보다 너무 약하면 금방 답답해하고 반대로 나만큼 기가 세면 자존심 싸움으로 번지기 쉽다. **${nextYear ? `${nextYear.year}년(${nextYear.ganjiKo})` : '내년'}** 인연운이 열릴 때는 '날 설레게 하는 사람'보다 '대화할 때 내 숨통이 트이는 사람'을 고르거라!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 5. 투자 / 주식 / 코인 / 부동산
+  if (/투자|주식|코인|부동산|집|매매|청약|로또|복권|비트코인/.test(q)) {
+    const candidates = [
+      [
+        `허어, 한 방에 판을 키울 투자처가 눈에 밟히는 모양이구나! 내 똑똑히 경고하마.`,
+        `네 원국은 **${structure.gyeokguk} · ${structure.strengthLabel}** 구조에 ${tg.bigeop >= 2.2 ? '비겁(경쟁·군겁쟁재) 기운이 강해 남들 다 뛰어드는 테마주·코인·지인 추천 종목에 들어갔다간 고점에 물리기 십상이다!' : tg.jaeseong < 0.8 ? '재성 글자가 얇아 단타·레버리지로 흔들리면 멘탈부터 무너지는 구조다!' : '재물 감각은 있으나 확증편향으로 한 종목에 몰빵할 위험이 도사리고 있다!'}`,
+        `올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo} · ${thisYear.stemTenGod})` : '세운'}**에는 단기 급등 추격 매수를 딱 끊고, 문서가 확실한 우량 적립·현금 비중 확보처럼 네 용신(**${yongsin}**)에 맞는 느리고 단단한 자산만 쥐고 가거라!`,
+      ].join('\n\n'),
+      [
+        `돈을 불리는 기술보다 **번 돈을 안 잃는 방어막**이 네 사주에선 열 배 중요하다!`,
+        `지금 지나는 **${currentDaeun ? `${currentDaeun.ganjiKo} 대운` : '현재 대운'}**에서는 남의 수익 인증 보고 조급해져 들어간 돈은 반드시 수업료로 빠져나간다. 3년 이상 묶어둘 수 있는 여유 자금 외에는 절대 모험하지 마라!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 6. 직장 / 이직 / 사업 / 창업 / 돈 / 재물
+  if (/돈|재물|부자|이직|취업|사업|직장|승진|퇴사|연봉|금전|창업|동업|직업/.test(q)) {
+    const candidates = [
+      [
+        `허어, 돈줄과 밥줄, 움직여야 할 때가 궁금하단 말이렷다!`,
+        `네 사주는 **${structure.gyeokguk} · ${structure.strengthLabel}(${structure.supportScore}점)** 구조라, ${tg.siksang >= 1.5 ? '남이 시키는 틀에 박힌 일만 하면 병이 나고 네 전문 기술과 기획력·언변으로 직접 성과를 만들어낼 때 재물복이 크게 터진다.' : '감정적으로 직장을 박차고 나오거나 무리하게 레버리지를 쓰기보다, 확실한 자격·문서·시스템 안에서 권한을 넓혀 갈 때 돈이 차곡차곡 쌓이는 그릇이다.'}`,
+        `올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '세운'}**에는 성급하게 판을 다 엎는 묻지마 퇴사나 지인 동업은 금물이며, 이직·확장을 노린다면 철저히 계약 조건과 실익 문서를 먼저 손에 쥔 뒤 움직여야 뒤탈이 없다!`,
+      ].join('\n\n'),
+      [
+        `밥줄과 재물운을 한 단계 더 깊이 짚어 주마!`,
+        `네 **${pillars.day.ganjiKo}일주**는 체면이나 인간적 의리 때문에 손해 보는 거래를 거절 못 해서 돈이 새는 경우가 많다. 네 용신인 **[${yongsin}]** 기운처럼 정산과 역할을 계약서에 칼같이 박아 두고, 개인 브랜드나 전문 파이프라인을 하나씩 쌓아 올려야 큰돈이 네 금고에 머문다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 7. 건강 / 몸 / 스트레스 / 병원
+  if (/건강|몸|아파|아프|병|수술|스트레스|피곤|잠|불면|체력|다이어트/.test(q)) {
+    const zeroElems = (['목', '화', '토', '금', '수'] as const).filter(
+      (e) => structure.rawCharCounts[e] === 0
+    );
+    const weakElem = zeroElems[0] ?? structure.eokbuCandidates[0] ?? '수';
+    const organMap: Record<string, string> = {
+      목: '간·담·눈·근육 피로와 신경성 긴장',
+      화: '심혈관·혈압·수면 리듬과 화병(가슴 답답함)',
+      토: '위장·소화기·만성 피로와 식습관 불균형',
+      금: '호흡기·기관지·피부와 면역력 저하',
+      수: '신장·허리·하체 순환과 수면 부족으로 인한 기력 고갈',
+    };
+    const candidates = [
+      [
+        `쯧… 사주가 아무리 좋아도 몸뚱이가 무너지면 다 헛거란 말이다!`,
+        `네 오행 분포(목${structure.rawCharCounts.목}·화${structure.rawCharCounts.화}·토${structure.rawCharCounts.토}·금${structure.rawCharCounts.금}·수${structure.rawCharCounts.수})를 보니 **[${weakElem}]** 기운 쪽 균형이 가장 취약해 **${organMap[weakElem]}** 증상이 스트레스를 받을 때 제일 먼저 신호를 보내는 체질이다.`,
+        `올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 밤늦게 스마트폰 붙잡고 머릿속 잡생각 굴리는 습관부터 끊어내거라. 정기 검진과 규칙적인 수면·유산소 운동이 그 어떤 보약보다 네 운기를 끌어올리는 특효약이렷다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 8. 시험 / 합격 / 공부 / 자격증
+  if (/시험|합격|공부|자격증|수능|공무원|면접|승급|학교/.test(q)) {
+    const candidates = [
+      [
+        `합격운과 문서운을 물었구나! 네 원국의 **인성(학업·문서)**과 **관성(합격·명예)** 기운을 바로 짚어 주마.`,
+        `${tg.inseong + tg.gwanseong >= 2.2 ? '원국에 문서와 명예의 뿌리가 살아 있어 꾸준히 정면 돌파하면 충분히 합격 도장을 찍을 그릇이다!' : '책상에 오래 앉아만 있는 벼락치기보다 기출 패턴을 분석하고 실전 감각을 반복하는 전략형 공부가 훨씬 잘 맞는 팔자다!'}`,
+        `올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo} · ${thisYear.stemTenGod})` : '세운'}**에는 주변 잡음과 비교 심리를 차단하고, 네 용신(**${yongsin}**)에 맞는 규칙적인 루틴으로 밀어붙이면 귀인의 도움과 문서운이 따를 것이렷다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 9. 이사 / 이동 / 해외 / 여행
+  if (/이사|이동|해외|이민|유학|여행|차|운전|집\s*옮/.test(q)) {
+    const candidates = [
+      [
+        `자리를 옮길지 말지 역마의 기운이 꿈틀거리고 있구나!`,
+        `네 **${pillars.day.ganjiKo}일주**와 [${relationsText}] 흐름을 보면, 한 곳에 오래 고여 답답할 때 환경 변화가 오히려 막힌 운을 뚫어 주는 약이 되기도 한다. 다만 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 충동적인 이동보다 계약서·생활 동선·자금 여력을 꼼꼼히 따진 계획된 이동이어야 복이 붙는다!`,
+        `네 용신 기운인 **[${yongsin}]** 방향(채광·통풍·수맥 정리)을 우선으로 챙겨 자리를 잡거라.`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 10. 가족 / 부모 / 자식 / 자녀
+  if (/가족|부모|엄마|아빠|어머니|아버지|자식|자녀|아이|아들|딸|형제/.test(q)) {
+    const candidates = [
+      [
+        `핏줄과 가족 문제는 사주에서도 가장 마음이 쓰이는 자리이지.`,
+        `네 **년주(${pillars.year.ganjiKo} · 조상/부모궁)**와 **월주(${pillars.month.ganjiKo} · 사회/가정궁)**${pillars.hour ? `, 그리고 **시주(${pillars.hour.ganjiKo} · 자녀/말년궁)**` : ''}의 흐름을 보면, 네가 겉으로는 무뚝뚝하거나 강한 척해도 속으로는 가족 책임을 혼자 다 짊어지려다 지치는 성향이 강하다.`,
+        `가까운 핏줄일수록 '내가 다 해결해야 한다'는 과한 책임감을 조금 내려놓고, 감정이 격해질 때 한 박자 쉬어 말할 때 집안 기운이 훨씬 평안해진다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 11. 대운 / 전성기 / 내년 / 올해 운세 / 타이밍
   if (/대운|전성기|언제|올해|내년|운세|세운|말년|시기|타이밍/.test(q)) {
     const best = packet.daeunList.filter(
       (d) =>
         structure.eokbuCandidates.includes(d.stem.element) ||
         structure.eokbuCandidates.includes(d.branch.element)
     );
+    const futureBest = best.filter(
+      (d) => !currentDaeun || d.endAge >= currentDaeun.startAge
+    );
+    const targetBest = futureBest.length > 0 ? futureBest : best;
     const bestLabel =
-      best.length > 0
-        ? best.slice(0, 2).map((d) => `${d.startAge}~${d.endAge}세(${d.ganjiKo} 대운)`).join(', ')
+      targetBest.length > 0
+        ? targetBest.slice(0, 2).map((d) => `${d.startAge}~${d.endAge}세(${d.ganjiKo} 대운)`).join(', ')
         : packet.daeunList.slice(2, 4).map((d) => `${d.startAge}~${d.endAge}세(${d.ganjiKo} 대운)`).join(', ');
 
-    return [
-      `허어… 네 인생의 큰 물줄기가 언제 트이는지 기어이 끝까지 짚어 보려 하는구나!`,
-      `지금 네가 지나는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '현재 대운'}**은 내실과 무기를 벼리는 구간이고, 사주의 억부용신(**${yongsin}**) 물길이 가장 힘차게 들어오는 핵심 승부처는 **${bestLabel}** 시기다!`,
-      `당장 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo} · ${thisYear.stemTenGod})` : '세운'}** 운기가 네 원국을 자극하고 있으니, 운이 오기만 팔짱 끼고 기다리지 말고 올해 하반기부터 전문 자격과 현금 실탄을 미리 장전해 두거라.`,
-      `대운이 밀어줄 때 준비된 자는 파도를 타고 날아오르나, 준비 없는 자는 그 파도에 휩쓸리는 법이란 말이다!`,
-    ].join('\n\n');
+    const candidates = [
+      [
+        `허어… 네 인생의 큰 물줄기가 언제 트이는지 기어이 끝까지 짚어 보려 하는구나!`,
+        `지금 네가 지나는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '현재 대운'}**은 내실과 무기를 벼리는 구간이고, 앞으로 사주의 억부용신(**${yongsin}**) 물길이 가장 힘차게 들어오는 핵심 승부처는 **${bestLabel}** 시기다!`,
+        `당장 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo} · ${thisYear.stemTenGod})` : '세운'}** 운기가 네 원국을 자극하고 있으니, 운이 오기만 팔짱 끼고 기다리지 말고 올해 하반기부터 전문 자격과 현금 실탄을 미리 장전해 두거라.`,
+      ].join('\n\n'),
+      [
+        `시기를 좀 더 좁혀서 **올해 vs 내년** 흐름만 딱 비교해 주마!`,
+        `올해 **${thisYear ? `${thisYear.year}년 ${thisYear.ganjiKo}(${thisYear.stemTenGod}/${thisYear.branchTenGod})` : '올해'}**는 낡은 습관과 불필요한 인연을 정리하며 체질을 바꾸는 해이고, 이어지는 **${nextYear ? `${nextYear.year}년 ${nextYear.ganjiKo}(${nextYear.stemTenGod}/${nextYear.branchTenGod})` : '내년'}**은 올해 다져둔 기반 위에서 실질적인 문서·성과가 눈앞에 떨어지는 해다!`,
+        `성급하게 오늘 다 이루려 하지 말고, 내년 상반기 결실을 목표로 지금 당장 실행할 한 가지에만 화력을 집중하거라!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
   }
 
+  // 12. 개운법 / 어떻게 해야 / 조언 / 해결
+  if (/어떻게|개운|방법|해결|조언|부적|팁|도움|살길/.test(q)) {
+    const remedy = structure.eokbuCandidates
+      .map((e) => ELEMENT_REMEDY_TIP[e])
+      .filter(Boolean)
+      .join(' / ');
+    const candidates = [
+      [
+        `좋다! 막연한 위로 대신 당장 오늘부터 써먹을 **${pillars.day.ganjiKo}일주 맞춤 개운 처방**을 내려주마.`,
+        `1. **용신([${yongsin}]) 보완 습관:** ${remedy || '규칙적인 생활 리듬과 현금 흐름 관리'}\n2. **감정 브레이크:** 화나거나 조급한 날에는 절대 큰 결정·결제·이별 통보를 하지 말고 사흘을 묵혀라.\n3. **관계 다이어트:** 내 에너지를 빨아먹는 인연과는 거리를 두고, 실력과 신뢰로 엮인 2~3명의 귀인에게 집중하거라.`,
+        `운명은 가만히 앉아 점괘만 듣는다고 바뀌지 않는다 — 오늘 당장 위 세 가지 중 하나만 실천해도 흐름이 달라지기 시작한다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
+  }
+
+  // 13. 성격 / 약점 / 팩폭
   if (/성격|약점|단점|멘탈|고집|문제|패줘|팩폭/.test(q)) {
-    return [
-      `하하, 제 발로 회초리를 더 세게 쳐 달라고 들어오다니 배짱 한번 두둑하구나!`,
-      `네 **${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일주**에서 제일 답 없는 급소는 바로 이것이다 — ${stemRoast.blindspot}`,
-      `게다가 **${structure.strengthLabel}(${structure.supportScore}점)** 기운까지 겹쳐 있으니, 머릿속으로는 무엇이 정답인지 훤히 알면서도 막상 자존심이 건드려지면 오기와 감정으로 판을 흔들어 놓는 자기모순이 네 발목을 잡는다!`,
-      `뼈에 새겨라: "${stemRoast.punch}" 오늘부터 이 버릇 하나만 꺾어도 네 인생 난이도가 절반으로 줄어들 것이다!`,
-    ].join('\n\n');
+    const candidates = [
+      [
+        `하하, 제 발로 회초리를 더 세게 쳐 달라고 들어오다니 배짱 한번 두둑하구나!`,
+        `네 **${pillars.day.ganjiKo}(${pillars.day.ganjiHanja})일주**에서 제일 답 없는 급소는 바로 이것이다 — ${stemRoast.blindspot}`,
+        `게다가 **${structure.strengthLabel}(${structure.supportScore}점)** 기운까지 겹쳐 있으니, 머릿속으로는 무엇이 정답인지 훤히 알면서도 막상 자존심이 건드려지면 오기와 감정으로 판을 흔들어 놓는 자기모순이 네 발목을 잡는다!`,
+        `뼈에 새겨라: "${stemRoast.punch}" 오늘부터 이 버릇 하나만 꺾어도 네 인생 난이도가 절반으로 줄어들 것이다!`,
+      ].join('\n\n'),
+      [
+        `아직 덜 맞았나 보구나? 네 사주에서 두 번째로 위험한 함정도 마저 까발려 주마!`,
+        `네 **${structure.gyeokguk}** 구조는 추진력과 몰입력이 뛰어난 대신, 한 번 '내 방식이 맞다'고 꽂히면 주변의 좋은 충고마저 잔소리로 흘려듣는 고집이 있다. 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 '내가 틀릴 수도 있다'는 여백 한 스푼만 남겨도 큰 손실을 막을 수 있렷다!`,
+      ].join('\n\n'),
+    ];
+    return pickUnseenVariant(candidates, history);
   }
 
-  return [
-    `허어, 네가 물은 "${q.slice(0, 36)}${q.length > 36 ? '…' : ''}" 문제 말이지? 내 만세력 원국과 대운을 대조해 단칼에 일러주마!`,
-    `네 **${pillars.day.ganjiKo}일주(${structure.gyeokguk} · ${structure.strengthLabel})** 구조와 현재 **${currentDaeun ? `${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '운의 흐름'}**을 비추어 보면, 지금 조급하게 감정이나 체면으로 밀어붙이면 손해가 따르고 네 용신 오행인 **[${yongsin}]** 방향(철저한 실익 점검과 호흡 조절)으로 한 박자 늦춰 잡아야 승산이 확실히 선다.`,
-    `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 남의 말이나 허울 좋은 명분에 흔들리지 말고, 문서와 데이터로 확인된 길만 밟아 나가거라.`,
-    `내 눈은 못 속인다 — 조급증만 내려놓으면 결국 네 뜻대로 판을 거머쥘 수 있으니 정신 똑바로 차리고 움직이거라!`,
-  ].join('\n\n');
+  // 14. 일반 자유 질문 (중복 방지 3종 변주)
+  const shortQ = q.slice(0, 38) + (q.length > 38 ? '…' : '');
+  const fallbackCandidates = [
+    [
+      `허어, 네가 물은 "${shortQ}" 문제 말이지? 네 만세력 원국과 대운을 대조해 단칼에 일러주마!`,
+      `네 **${pillars.day.ganjiKo}일주(${structure.gyeokguk} · ${structure.strengthLabel})** 구조와 현재 **${currentDaeun ? `${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '운의 흐름'}**을 비추어 보면, 지금 조급하게 감정이나 체면으로 밀어붙이면 손해가 따르고 네 용신 오행인 **[${yongsin}]** 방향(철저한 실익 점검과 호흡 조절)으로 한 박자 늦춰 잡아야 승산이 확실히 선다.`,
+      `특히 올해 **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '세운'}**에는 남의 말이나 허울 좋은 명분에 흔들리지 말고, 문서와 데이터로 확인된 길만 밟아 나가거라.`,
+    ].join('\n\n'),
+    [
+      `"${shortQ}" — 결국 네 마음속에 이미 답이 반쯤 서 있는데, 확신이 부족해 신당 문을 두드린 거로구나!`,
+      `네 원국의 [${relationsText}] 작용을 보면 고민이 길어질수록 오히려 본질을 놓치고 불안만 커지는 성향이 있다. **${thisYear ? `${thisYear.year}년(${thisYear.ganjiKo})` : '올해'}** 흐름에서는 100점짜리 완벽한 때를 기다리지 말고, 리스크가 통제되는 작은 한 걸음부터 먼저 시험해 보며 방향을 잡는 것이 현명하렷다!`,
+    ].join('\n\n'),
+    [
+      `또 궁금한 게 생겼구나! "${shortQ}"에 대해서는 네 **용신([${yongsin}])** 기준으로 딱 잘라 말해 주마.`,
+      `지금 지나는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo} 대운` : '현재 대운'}**은 겉화려함보다 실속과 내공을 쌓을 때 빛나는 구간이다. 남과 비교하며 조급해질수록 손해가 나니, 오직 내 페이스로 밀고 나가거라!`,
+    ].join('\n\n'),
+  ];
+  return pickUnseenVariant(fallbackCandidates, history);
 }
