@@ -418,6 +418,48 @@ async function callUserClaude(
   throw lastErr instanceof Error ? lastErr : new Error('클로드 호출 실패');
 }
 
+const COMMUTE_STUDIO_FREE_AI_PROXY = 'https://commuteshop.duckdns.org/saju-ai/chat';
+
+async function callCommuteStudioFreeAi(params: {
+  systemPrompt: string;
+  userPrompt: string;
+  maxTokens: number;
+  minLength: number;
+  timeoutMs: number;
+  onStreamUpdate?: (partialText: string) => void;
+}): Promise<string | null> {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), params.timeoutMs);
+    try {
+      const res = await fetch(COMMUTE_STUDIO_FREE_AI_PROXY, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          systemPrompt: params.systemPrompt,
+          userPrompt: params.userPrompt,
+          maxTokens: params.maxTokens,
+          temperature: 0.74,
+        }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        const text = typeof json?.text === 'string' ? json.text.trim() : '';
+        if (text.length >= params.minLength) {
+          params.onStreamUpdate?.(text);
+          return text;
+        }
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // 네트워크 오프라인 또는 무료 한도 초과 시 로컬 정통 명리 엔진으로 자동 폴백
+  }
+  return null;
+}
+
 export async function generateHardRoastAnalysis(params: {
   packet: SajuAnalysisPacket;
   systemPrompt: string;
@@ -468,39 +510,19 @@ export async function generateHardRoastAnalysis(params: {
     );
   }
 
-  // 기본 무료 모드 (과금 0원 100% 보장):
-  // 무료 공용 서버를 6초 제한으로 시도하되, 402(45초 쿨타임)/503(혼잡) 발생 시 에러를 띄우지 않고
-  // 내장 초정밀 만세력 8단계 현묵 마스터 엔진으로 0.01초 만에 무결점 풀이를 즉시 생성!
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
-    try {
-      const res = await fetch('https://text.pollinations.ai/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: 'openai-fast',
-          temperature: 0.7,
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const content = json?.choices?.[0]?.message?.content;
-        if (typeof content === 'string' && content.trim().length > 120) {
-          onStreamUpdate?.(content);
-          return content;
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    // 공용 무료 서버 쿨타임(402) 또는 혼잡(503) 시 내장 정통 명리 엔진으로 즉시 자동 전환
+  // 기본 무료 모드 (과금 0원 100% 보장 · 앱 내 키 노출 0건):
+  // 지름신 스튜디오 전용 HTTPS 중계 서버(Groq 무료 티어 GPT-OSS-120B / Qwen 3.8 27B)를 우선 호출하고,
+  // 오프라인 또는 무료 한도 도달 시 내장 8단계 현묵 마스터 엔진으로 0.01초 만에 무결점 풀이 생성!
+  const freeAiReport = await callCommuteStudioFreeAi({
+    systemPrompt,
+    userPrompt,
+    maxTokens: 2800,
+    minLength: 180,
+    timeoutMs: 16000,
+    onStreamUpdate,
+  });
+  if (freeAiReport) {
+    return freeAiReport;
   }
 
   const localMasterReport = buildMasterEightStageReport(packet);
@@ -559,37 +581,18 @@ ${recentHistory || '(첫 후속 질문)'}
     }
   }
 
-  // 기본 무료 모드: 무료 공용 서버를 시도하고 402/503 발생 시 에러 없이 즉시 내장 현묵 대화 엔진으로 응답!
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5500);
-    try {
-      const res = await fetch('https://text.pollinations.ai/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          model: 'openai-fast',
-          temperature: 0.72,
-          messages: [
-            { role: 'system', content: sys },
-            { role: 'user', content: usr },
-          ],
-        }),
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const content = json?.choices?.[0]?.message?.content;
-        if (typeof content === 'string' && content.trim().length > 30) {
-          params.onStreamUpdate?.(content);
-          return content;
-        }
-      }
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch {
-    // 내장 명리 대화 엔진 자동 전환
+  // 기본 무료 모드: 지름신 스튜디오 전용 HTTPS 중계 서버(Groq 무료 GPT-OSS-120B / Qwen 3.8 27B)로
+  // 진짜 실시간 AI 자유대화를 생성하고, 오프라인/한도 도달 시에만 내장 명리 대화 엔진으로 폴백!
+  const freeAiReply = await callCommuteStudioFreeAi({
+    systemPrompt: sys,
+    userPrompt: usr,
+    maxTokens: 900,
+    minLength: 24,
+    timeoutMs: 12000,
+    onStreamUpdate: params.onStreamUpdate,
+  });
+  if (freeAiReply) {
+    return freeAiReply;
   }
 
   const localReply = buildMasterFollowupReply(
