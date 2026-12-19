@@ -384,7 +384,7 @@ export default function App() {
       setSpotlightLine('“복채 영상이 끝나는 즉시 8단계 신당 점괘가 펼쳐진다...”');
       void runFullEightStageRoast(computed);
 
-      const adOutcome = await showNativeDivinationVideoAd();
+      const adOutcome = await showNativeDivinationVideoAd('initial_roast');
       if (adOutcome === 'shown_native_ad') {
         revealComputedDivination(computed);
       } else {
@@ -409,7 +409,7 @@ export default function App() {
     setChatTurnsSinceAd(0);
     void AsyncStorage.setItem(CHAT_AD_TURN_KEY, '0');
     void runFullEightStageRoast(targetPacket);
-    const adOutcome = await showNativeDivinationVideoAd();
+    const adOutcome = await showNativeDivinationVideoAd('initial_roast');
     if (adOutcome !== 'shown_native_ad') {
       pendingAdRevealRef.current = () => {
         setMood('roast');
@@ -564,7 +564,7 @@ export default function App() {
         }
       };
 
-      const adOutcome = await showNativeDivinationVideoAd();
+      const adOutcome = await showNativeDivinationVideoAd('chat_interval');
       if (adOutcome === 'shown_native_ad') {
         await finalizeAdGatedReply();
       } else {

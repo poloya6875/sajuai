@@ -1,4 +1,5 @@
 export {
+  type AdPlacementMode,
   type AdPlayResult,
   initDivinationAds,
   preloadDivinationVideoAd,

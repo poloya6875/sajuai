@@ -9,6 +9,7 @@ import mobileAds, {
 import { ADMOB_CONFIG } from '../config/adConfig';
 
 export type AdPlayResult = 'shown_native_ad' | 'use_fallback_modal';
+export type AdPlacementMode = 'initial_roast' | 'chat_interval';
 
 let sdkInitialized = false;
 let sdkInitPromise: Promise<void> | null = null;
@@ -172,7 +173,9 @@ function showFullscreenInstance(
   });
 }
 
-export async function showNativeDivinationVideoAd(): Promise<AdPlayResult> {
+export async function showNativeDivinationVideoAd(
+  mode: AdPlacementMode = 'initial_roast'
+): Promise<AdPlayResult> {
   try {
     if (!sdkInitialized && sdkInitPromise) {
       await Promise.race([
@@ -191,16 +194,26 @@ export async function showNativeDivinationVideoAd(): Promise<AdPlayResult> {
       await new Promise((r) => setTimeout(r, 2400));
     }
 
-    // 1순위: 최고 단가 보상형 동영상(Rewarded Video)
-    if (isRewardedLoaded && preloadedRewarded) {
-      return await showFullscreenInstance(preloadedRewarded, () => {
-        preloadedRewarded = null;
-        isRewardedLoaded = false;
-        isLoadingRewarded = false;
-      });
+    // [하이브리드 모드 A] 추가 상담 5회 대화마다 -> 무조건 5초 스킵 '일반 전면 광고' 최우선 (대화 이탈 방지!)
+    if (mode === 'chat_interval') {
+      if (isInterstitialLoaded && preloadedInterstitial) {
+        return await showFullscreenInstance(preloadedInterstitial, () => {
+          preloadedInterstitial = null;
+          isInterstitialLoaded = false;
+          isLoadingInterstitial = false;
+        });
+      }
+      if (isRewardedInterstitialLoaded && preloadedRewardedInterstitial) {
+        return await showFullscreenInstance(preloadedRewardedInterstitial, () => {
+          preloadedRewardedInterstitial = null;
+          isRewardedInterstitialLoaded = false;
+          isLoadingRewardedInterstitial = false;
+        });
+      }
+      return 'use_fallback_modal';
     }
 
-    // 2순위: 보상형 전면 광고(Rewarded Interstitial)
+    // [하이브리드 모드 B] 초회 8단계 사주 전체 풀이 -> 15~30초 '보상형 전면' 1순위 -> '5초 일반 전면' 2순위 -> '보상형' 최후 폴백
     if (isRewardedInterstitialLoaded && preloadedRewardedInterstitial) {
       return await showFullscreenInstance(preloadedRewardedInterstitial, () => {
         preloadedRewardedInterstitial = null;
@@ -209,12 +222,19 @@ export async function showNativeDivinationVideoAd(): Promise<AdPlayResult> {
       });
     }
 
-    // 3순위: 일반 전면 광고(Interstitial)
     if (isInterstitialLoaded && preloadedInterstitial) {
       return await showFullscreenInstance(preloadedInterstitial, () => {
         preloadedInterstitial = null;
         isInterstitialLoaded = false;
         isLoadingInterstitial = false;
+      });
+    }
+
+    if (isRewardedLoaded && preloadedRewarded) {
+      return await showFullscreenInstance(preloadedRewarded, () => {
+        preloadedRewarded = null;
+        isRewardedLoaded = false;
+        isLoadingRewarded = false;
       });
     }
 
