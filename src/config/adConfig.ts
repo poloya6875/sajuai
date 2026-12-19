@@ -16,8 +16,8 @@ export const ADMOB_CONFIG = {
   // 2순위: 보상형 전면(Rewarded Interstitial) 광고 단위 ID
   ANDROID_REWARDED_INTERSTITIAL_UNIT_ID: 'ca-app-pub-8922456629898750/8345248971',
 
-  // 3순위: 일반 전면(Interstitial) 광고 단위 ID
-  ANDROID_INTERSTITIAL_UNIT_ID: 'ca-app-pub-8922456629898750/8536820663',
+  // 3순위(초회) / 1순위(5회 대화마다): 진짜 일반 전면(Interstitial, 5초 스킵) 광고 단위 ID
+  ANDROID_INTERSTITIAL_UNIT_ID: 'ca-app-pub-8922456629898750/5648960535',
 
   // 추가 상담 대화 몇 회마다 복채 광고를 노출할지 설정 (5회마다 광고 1회 송출)
   CHAT_AD_INTERVAL: 5,
