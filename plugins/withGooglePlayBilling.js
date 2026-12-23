@@ -14,6 +14,7 @@ import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClientStateListener
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.BillingResult
+import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
@@ -41,7 +42,11 @@ class AdFreeBillingModule(private val reactContext: ReactApplicationContext) :
     }
     val client = BillingClient.newBuilder(reactContext)
       .setListener(this)
-      .enablePendingPurchases()
+      .enablePendingPurchases(
+        PendingPurchasesParams.newBuilder()
+          .enableOneTimeProducts()
+          .build()
+      )
       .build()
     billingClient = client
     client.startConnection(object : BillingClientStateListener {
@@ -87,7 +92,8 @@ class AdFreeBillingModule(private val reactContext: ReactApplicationContext) :
         val params = QueryProductDetailsParams.newBuilder()
           .setProductList(listOf(product))
           .build()
-        client.queryProductDetailsAsync(params) { result, list ->
+        client.queryProductDetailsAsync(params) { result, queryResult ->
+          val list = queryResult.productDetailsList
           if (result.responseCode == BillingClient.BillingResponseCode.OK && list.isNotEmpty()) {
             val price = list[0].oneTimePurchaseOfferDetails?.formattedPrice ?: ""
             promise.resolve(price)
@@ -144,7 +150,8 @@ class AdFreeBillingModule(private val reactContext: ReactApplicationContext) :
         val params = QueryProductDetailsParams.newBuilder()
           .setProductList(listOf(product))
           .build()
-        client.queryProductDetailsAsync(params) { result, list ->
+        client.queryProductDetailsAsync(params) { result, queryResult ->
+          val list = queryResult.productDetailsList
           if (result.responseCode != BillingClient.BillingResponseCode.OK || list.isEmpty()) {
             promise.reject("PRODUCT_NOT_FOUND", "스토어에 아직 상품이 등록되지 않았습니다.")
             return@queryProductDetailsAsync
@@ -240,7 +247,7 @@ module.exports = function withGooglePlayBilling(config) {
     if (!contents.includes('com.android.billingclient:billing-ktx')) {
       contents = contents.replace(
         /dependencies\s*\{/,
-        `dependencies {\n    implementation("com.android.billingclient:billing-ktx:7.1.1")`
+        `dependencies {\n    implementation("com.android.billingclient:billing-ktx:8.3.0")`
       );
       cfg.modResults.contents = contents;
     }
