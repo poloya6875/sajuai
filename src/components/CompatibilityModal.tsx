@@ -116,6 +116,7 @@ export const CompatibilityModal: React.FC<Props> = ({
           </View>
 
           <ScrollView
+            style={{ width: '100%' }}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
             keyboardShouldPersistTaps="handled"
@@ -298,10 +299,14 @@ export const CompatibilityModal: React.FC<Props> = ({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
+    width: '100%',
     backgroundColor: 'rgba(0,0,0,0.78)',
     justifyContent: 'flex-end',
+    alignItems: 'center',
   },
   sheet: {
+    width: '100%',
+    maxWidth: 560,
     maxHeight: '90%',
     backgroundColor: '#0B0D16',
     borderTopLeftRadius: 20,
@@ -310,6 +315,7 @@ const styles = StyleSheet.create({
     borderColor: '#D4AF37',
     padding: 16,
     gap: 12,
+    overflow: 'hidden',
   },
   header: {
     flexDirection: 'row',
@@ -333,10 +339,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   scrollBody: {
+    width: '100%',
     gap: 10,
     paddingBottom: 20,
   },
   pickerCard: {
+    width: '100%',
+    minWidth: 0,
     backgroundColor: '#121524',
     borderRadius: 12,
     padding: 12,
@@ -433,6 +442,8 @@ const styles = StyleSheet.create({
     fontSize: 12,
   },
   scoreHero: {
+    width: '100%',
+    minWidth: 0,
     backgroundColor: '#161A2B',
     borderRadius: 14,
     padding: 14,
@@ -444,8 +455,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
   pairBadge: {
+    flex: 1,
     color: '#F3CF7A',
     fontSize: 13,
     fontWeight: '800',
@@ -472,6 +485,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   sectionCard: {
+    width: '100%',
+    minWidth: 0,
     backgroundColor: '#121524',
     borderRadius: 12,
     padding: 13,
