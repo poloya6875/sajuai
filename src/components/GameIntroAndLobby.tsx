@@ -30,6 +30,8 @@ interface Props {
   onPressStartNew: () => void;
   onSelectSlot: (slot: SavedSajuSlot) => void;
   onDeleteSlot: (slotId: string) => void;
+  onOpenDailyFortune?: () => void;
+  onOpenCompatibility?: () => void;
 }
 
 export const GameIntroAndLobby: React.FC<Props> = ({
@@ -38,6 +40,8 @@ export const GameIntroAndLobby: React.FC<Props> = ({
   onPressStartNew,
   onSelectSlot,
   onDeleteSlot,
+  onOpenDailyFortune,
+  onOpenCompatibility,
 }) => {
   const [phase, setPhase] = useState<IntroPhase>(initialPhase);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
@@ -335,6 +339,49 @@ export const GameIntroAndLobby: React.FC<Props> = ({
               </Text>
             </TouchableOpacity>
           </Animated.View>
+
+          {(onOpenDailyFortune || onOpenCompatibility) && (
+            <View style={{ flexDirection: 'row', width: '100%', gap: 8 }}>
+              {onOpenDailyFortune && (
+                <TouchableOpacity
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#15192B',
+                    borderRadius: 12,
+                    paddingVertical: 11,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: '#363E61',
+                  }}
+                  onPress={onOpenDailyFortune}
+                  activeOpacity={0.82}
+                >
+                  <Text style={{ color: '#F3CF7A', fontSize: 13.5, fontWeight: '800' }}>
+                    오늘의 운세
+                  </Text>
+                </TouchableOpacity>
+              )}
+              {onOpenCompatibility && (
+                <TouchableOpacity
+                  style={{
+                    flex: 1,
+                    backgroundColor: '#15192B',
+                    borderRadius: 12,
+                    paddingVertical: 11,
+                    alignItems: 'center',
+                    borderWidth: 1,
+                    borderColor: '#363E61',
+                  }}
+                  onPress={onOpenCompatibility}
+                  activeOpacity={0.82}
+                >
+                  <Text style={{ color: '#F3CF7A', fontSize: 13.5, fontWeight: '800' }}>
+                    궁합 보기
+                  </Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {/* 최근 5개 사주 세이브 슬롯 (누르면 즉시 자동 시작!) */}
           <View style={styles.recentDeckCard}>

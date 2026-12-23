@@ -37,6 +37,8 @@ interface Props {
   onOpenAiSettingsModal: () => void;
   onResetSession: () => void;
   onGoTitleLobby?: () => void;
+  onOpenDailyFortune?: () => void;
+  onOpenCompatibility?: () => void;
   isAdFree?: boolean;
   onOpenRemoveAds?: () => void;
   compactMode?: boolean;
@@ -72,6 +74,8 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   onOpenAiSettingsModal,
   onResetSession,
   onGoTitleLobby,
+  onOpenDailyFortune,
+  onOpenCompatibility,
   isAdFree = false,
   onOpenRemoveAds,
   compactMode = false,
@@ -252,6 +256,35 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               <Text style={styles.menuActionSub}>새 사주 보기</Text>
             </TouchableOpacity>
           </View>
+
+          {(onOpenDailyFortune || onOpenCompatibility) && (
+            <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
+              {onOpenDailyFortune && (
+                <TouchableOpacity
+                  style={[styles.menuLobbyBtn, { flex: 1, marginTop: 0 }]}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    onOpenDailyFortune();
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.menuLobbyBtnText}>오늘의 운세</Text>
+                </TouchableOpacity>
+              )}
+              {onOpenCompatibility && (
+                <TouchableOpacity
+                  style={[styles.menuLobbyBtn, { flex: 1, marginTop: 0 }]}
+                  onPress={() => {
+                    setMenuOpen(false);
+                    onOpenCompatibility();
+                  }}
+                  activeOpacity={0.82}
+                >
+                  <Text style={styles.menuLobbyBtnText}>궁합 보기</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          )}
 
           {onOpenRemoveAds && (
             <TouchableOpacity

@@ -21,6 +21,7 @@
       "versionCode": 24,
       "permissions": [
         "android.permission.RECORD_AUDIO",
+        "android.permission.POST_NOTIFICATIONS",
         "com.google.android.gms.permission.AD_ID"
       ],
       "backgroundColor": "#08090F",
@@ -37,6 +38,7 @@
     "plugins": [
       "expo-web-browser",
       "expo-video",
+      "expo-notifications",
       [
         "expo-speech-recognition",
         {

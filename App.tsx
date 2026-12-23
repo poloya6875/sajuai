@@ -16,6 +16,7 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as Haptics from 'expo-haptics';
 import * as Clipboard from 'expo-clipboard';
+import * as Notifications from 'expo-notifications';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import {
@@ -65,8 +66,18 @@ import { SajuPillarBoard } from './src/components/SajuPillarBoard';
 import { RoastHubAndReport } from './src/components/RoastHubAndReport';
 import { AiSettingsModal } from './src/components/AiSettingsModal';
 import { AdTriggerReason, DivinationAdModal } from './src/components/DivinationAdModal';
+import { DailyFortuneModal } from './src/components/DailyFortuneModal';
+import { CompatibilityModal } from './src/components/CompatibilityModal';
 import { MarkdownBody } from './src/components/MarkdownBody';
 import { ADMOB_CONFIG } from './src/config/adConfig';
+import {
+  DailyAlarmSetting,
+  disableDailyFortuneAlarm,
+  formatAlarmTimeKo,
+  loadDailyAlarmSetting,
+  markAlarmPromptAsked,
+  scheduleDailyFortuneAlarm,
+} from './src/services/dailyNotificationService';
 import {
   buyAdFree,
   fetchAdFreePriceLabel,
@@ -183,6 +194,15 @@ export default function App() {
   const [adFreePriceLabel, setAdFreePriceLabel] = useState<string>('$2.99');
   const [billingBusy, setBillingBusy] = useState<boolean>(false);
   const [billingMsg, setBillingMsg] = useState<string | null>(null);
+  const [dailyAlarmSetting, setDailyAlarmSetting] = useState<DailyAlarmSetting>({
+    enabled: false,
+    hour: 8,
+    minute: 0,
+    hasAskedInitialPrompt: false,
+  });
+  const [showDailyFortuneModal, setShowDailyFortuneModal] = useState<boolean>(false);
+  const [showCompatibilityModal, setShowCompatibilityModal] = useState<boolean>(false);
+  const [showInlineAlarmPrompt, setShowInlineAlarmPrompt] = useState<boolean>(false);
   const pendingAdRevealRef = useRef<(() => void) | null>(null);
   const [manualValidationError, setManualValidationError] = useState<string | null>(null);
   const lastScrollYRef = useRef<number>(0);
@@ -211,16 +231,19 @@ export default function App() {
       try {
         initDivinationAds();
 
-        const [savedVoice, savedTurnRaw, cachedAdFree, aiConf, savedSlots] = await Promise.all([
-          AsyncStorage.getItem(VOICE_PREF_KEY),
-          AsyncStorage.getItem(CHAT_AD_TURN_KEY),
-          loadCachedAdFreeState(),
-          getSavedAiConfig(),
-          loadRecentSajuSlots(),
-        ]);
+        const [savedVoice, savedTurnRaw, cachedAdFree, savedAlarm, aiConf, savedSlots] =
+          await Promise.all([
+            AsyncStorage.getItem(VOICE_PREF_KEY),
+            AsyncStorage.getItem(CHAT_AD_TURN_KEY),
+            loadCachedAdFreeState(),
+            loadDailyAlarmSetting(),
+            getSavedAiConfig(),
+            loadRecentSajuSlots(),
+          ]);
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
         setIsAdFree(cachedAdFree);
+        setDailyAlarmSetting(savedAlarm);
 
         const parsedTurns = Number(savedTurnRaw ?? '0');
         if (Number.isFinite(parsedTurns) && parsedTurns >= 0) {
@@ -237,7 +260,16 @@ export default function App() {
         console.warn('Init warning:', err);
       }
     })();
+
+    const notifSub =
+      Platform.OS !== 'web'
+        ? Notifications.addNotificationResponseReceivedListener(() => {
+            setShowDailyFortuneModal(true);
+          })
+        : null;
+
     return () => {
+      notifSub?.remove();
       void stopHyunmukSpeech();
     };
   }, []);
@@ -381,6 +413,10 @@ export default function App() {
       triggerShake: true,
       speakNow: true,
     });
+
+    if (!dailyAlarmSetting.hasAskedInitialPrompt) {
+      setShowInlineAlarmPrompt(true);
+    }
   };
 
   /**
@@ -728,6 +764,17 @@ export default function App() {
     };
   }, [packet]);
 
+  const fallbackDailyPacket = (() => {
+    if (packet) return packet;
+    const latestSlot = recentSlots[0];
+    if (!latestSlot) return null;
+    try {
+      return calculatePrecisionSaju(latestSlot.input);
+    } catch {
+      return null;
+    }
+  })();
+
   if (screenMode === 'intro_lobby') {
     return (
       <SafeAreaView style={styles.safeArea}>
@@ -741,6 +788,21 @@ export default function App() {
             const next = await removeRecentSajuSlot(slotId);
             setRecentSlots(next);
           }}
+          onOpenDailyFortune={() => setShowDailyFortuneModal(true)}
+          onOpenCompatibility={() => setShowCompatibilityModal(true)}
+        />
+        <DailyFortuneModal
+          visible={showDailyFortuneModal}
+          packet={fallbackDailyPacket}
+          alarmSetting={dailyAlarmSetting}
+          onUpdateAlarm={setDailyAlarmSetting}
+          onClose={() => setShowDailyFortuneModal(false)}
+        />
+        <CompatibilityModal
+          visible={showCompatibilityModal}
+          currentPacket={fallbackDailyPacket}
+          recentSlots={recentSlots}
+          onClose={() => setShowCompatibilityModal(false)}
         />
       </SafeAreaView>
     );
@@ -770,6 +832,8 @@ export default function App() {
               onOpenAiSettingsModal={() => setShowAiSettingsModal(true)}
               onResetSession={handleResetSession}
               onGoTitleLobby={handleGoTitleLobby}
+              onOpenDailyFortune={() => setShowDailyFortuneModal(true)}
+              onOpenCompatibility={() => setShowCompatibilityModal(true)}
               isAdFree={isAdFree}
               onOpenRemoveAds={() => {
                 setBillingMsg(null);
@@ -945,6 +1009,63 @@ export default function App() {
                   </View>
                 );
               })}
+
+              {showInlineAlarmPrompt && packet && (
+                <View style={styles.alarmAskCard}>
+                  <Text style={styles.alarmAskSpeaker}>박수무당 현묵(玄墨)</Text>
+                  <Text style={styles.alarmAskText}>
+                    “매일 네 사주와 오늘의 일진을 맞춰 오늘의 운세를 짚어 주마. 오늘의 운세는 몇 시 몇 분에 받길 원하느냐?”
+                  </Text>
+                  <View style={styles.alarmAskRow}>
+                    {[
+                      { label: '07:30', h: 7, m: 30 },
+                      { label: '08:00', h: 8, m: 0 },
+                      { label: '09:00', h: 9, m: 0 },
+                    ].map((preset) => (
+                      <TouchableOpacity
+                        key={preset.label}
+                        style={styles.alarmAskBtn}
+                        onPress={async () => {
+                          const ilju = `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주`;
+                          const res = await scheduleDailyFortuneAlarm(preset.h, preset.m, ilju);
+                          setDailyAlarmSetting(res.setting);
+                          setShowInlineAlarmPrompt(false);
+                          sayAsHyunmuk(
+                            res.ok
+                              ? `좋다! 매일 ${formatAlarmTimeKo(preset.h, preset.m)}에 오늘의 일진 운세를 일러주마.`
+                              : res.message,
+                            'idle',
+                            { speakNow: false }
+                          );
+                        }}
+                      >
+                        <Text style={styles.alarmAskBtnText}>{preset.label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                    <TouchableOpacity
+                      style={styles.alarmAskBtn}
+                      onPress={async () => {
+                        const updated = await markAlarmPromptAsked();
+                        setDailyAlarmSetting(updated);
+                        setShowInlineAlarmPrompt(false);
+                        setShowDailyFortuneModal(true);
+                      }}
+                    >
+                      <Text style={styles.alarmAskBtnText}>직접 선택</Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.alarmAskSkipBtn}
+                      onPress={async () => {
+                        const next = await disableDailyFortuneAlarm();
+                        setDailyAlarmSetting(next);
+                        setShowInlineAlarmPrompt(false);
+                      }}
+                    >
+                      <Text style={styles.alarmAskSkipText}>안 받음</Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+              )}
 
               <View style={styles.footerMini}>
                 <Text style={styles.footerBrandText}>
@@ -1150,6 +1271,21 @@ export default function App() {
             </View>
           </View>
         </Modal>
+
+        <DailyFortuneModal
+          visible={showDailyFortuneModal}
+          packet={fallbackDailyPacket}
+          alarmSetting={dailyAlarmSetting}
+          onUpdateAlarm={setDailyAlarmSetting}
+          onClose={() => setShowDailyFortuneModal(false)}
+        />
+
+        <CompatibilityModal
+          visible={showCompatibilityModal}
+          currentPacket={fallbackDailyPacket}
+          recentSlots={recentSlots}
+          onClose={() => setShowCompatibilityModal(false)}
+        />
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -1459,6 +1595,56 @@ const styles = StyleSheet.create({
   removeAdsSubBtnText: {
     color: '#CBD5E1',
     fontSize: 13,
+    fontWeight: '700',
+  },
+  alarmAskCard: {
+    backgroundColor: '#15192B',
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    gap: 10,
+  },
+  alarmAskSpeaker: {
+    color: '#F3CF7A',
+    fontSize: 12.5,
+    fontWeight: '900',
+  },
+  alarmAskText: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    lineHeight: 20,
+    fontWeight: '700',
+  },
+  alarmAskRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+  },
+  alarmAskBtn: {
+    backgroundColor: '#232842',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+  },
+  alarmAskBtnText: {
+    color: '#F3CF7A',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  alarmAskSkipBtn: {
+    backgroundColor: '#181C2E',
+    borderRadius: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: '#333A56',
+  },
+  alarmAskSkipText: {
+    color: '#94A3B8',
+    fontSize: 12.5,
     fontWeight: '700',
   },
 });
