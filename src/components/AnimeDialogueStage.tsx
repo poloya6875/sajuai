@@ -37,6 +37,8 @@ interface Props {
   onOpenAiSettingsModal: () => void;
   onResetSession: () => void;
   onGoTitleLobby?: () => void;
+  isAdFree?: boolean;
+  onOpenRemoveAds?: () => void;
   compactMode?: boolean;
   collapsed?: boolean;
   onToggleCollapse?: () => void;
@@ -70,6 +72,8 @@ export const AnimeDialogueStage: React.FC<Props> = ({
   onOpenAiSettingsModal,
   onResetSession,
   onGoTitleLobby,
+  isAdFree = false,
+  onOpenRemoveAds,
   compactMode = false,
   collapsed = false,
   onToggleCollapse,
@@ -248,6 +252,21 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               <Text style={styles.menuActionSub}>새 사주 보기</Text>
             </TouchableOpacity>
           </View>
+
+          {onOpenRemoveAds && (
+            <TouchableOpacity
+              style={styles.menuLobbyBtn}
+              onPress={() => {
+                setMenuOpen(false);
+                onOpenRemoveAds();
+              }}
+              activeOpacity={0.82}
+            >
+              <Text style={styles.menuLobbyBtnText}>
+                {isAdFree ? '광고제거 적용됨' : '광고제거'}
+              </Text>
+            </TouchableOpacity>
+          )}
 
           {onGoTitleLobby && (
             <TouchableOpacity

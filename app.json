@@ -62,7 +62,8 @@
       ],
       "./plugins/withShortCmakePath",
       "./plugins/withReleaseSigning",
-      "./plugins/withSafeReleaseBuild"
+      "./plugins/withSafeReleaseBuild",
+      "./plugins/withGooglePlayBilling"
     ]
   }
 }

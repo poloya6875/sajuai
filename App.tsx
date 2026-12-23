@@ -67,6 +67,13 @@ import { AiSettingsModal } from './src/components/AiSettingsModal';
 import { AdTriggerReason, DivinationAdModal } from './src/components/DivinationAdModal';
 import { MarkdownBody } from './src/components/MarkdownBody';
 import { ADMOB_CONFIG } from './src/config/adConfig';
+import {
+  buyAdFree,
+  fetchAdFreePriceLabel,
+  loadCachedAdFreeState,
+  restoreAdFreePurchase,
+  syncAdFreePurchaseFromStore,
+} from './src/services/billingService';
 
 const IMG_AVATAR = require('./assets/characters/master_roast_avatar.jpg');
 const VOICE_PREF_KEY = '@sajuai_voice_enabled';
@@ -171,6 +178,11 @@ export default function App() {
   const [adModalReason, setAdModalReason] = useState<AdTriggerReason>('initial_roast');
   const [isChatAdBgReady, setIsChatAdBgReady] = useState<boolean>(false);
   const [chatTurnsSinceAd, setChatTurnsSinceAd] = useState<number>(0);
+  const [isAdFree, setIsAdFree] = useState<boolean>(false);
+  const [showRemoveAdsModal, setShowRemoveAdsModal] = useState<boolean>(false);
+  const [adFreePriceLabel, setAdFreePriceLabel] = useState<string>('$2.99');
+  const [billingBusy, setBillingBusy] = useState<boolean>(false);
+  const [billingMsg, setBillingMsg] = useState<string | null>(null);
   const pendingAdRevealRef = useRef<(() => void) | null>(null);
   const [manualValidationError, setManualValidationError] = useState<string | null>(null);
   const lastScrollYRef = useRef<number>(0);
@@ -199,14 +211,16 @@ export default function App() {
       try {
         initDivinationAds();
 
-        const [savedVoice, savedTurnRaw, aiConf, savedSlots] = await Promise.all([
+        const [savedVoice, savedTurnRaw, cachedAdFree, aiConf, savedSlots] = await Promise.all([
           AsyncStorage.getItem(VOICE_PREF_KEY),
           AsyncStorage.getItem(CHAT_AD_TURN_KEY),
+          loadCachedAdFreeState(),
           getSavedAiConfig(),
           loadRecentSajuSlots(),
         ]);
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
+        setIsAdFree(cachedAdFree);
 
         const parsedTurns = Number(savedTurnRaw ?? '0');
         if (Number.isFinite(parsedTurns) && parsedTurns >= 0) {
@@ -216,6 +230,9 @@ export default function App() {
         setActiveProvider(aiConf.activeProvider);
         setProviderKeys(aiConf.keys);
         setRecentSlots(savedSlots);
+
+        void syncAdFreePurchaseFromStore().then(setIsAdFree);
+        void fetchAdFreePriceLabel().then(setAdFreePriceLabel);
       } catch (err) {
         console.warn('Init warning:', err);
       }
@@ -381,9 +398,14 @@ export default function App() {
       setChatTurnsSinceAd(0);
       void AsyncStorage.setItem(CHAT_AD_TURN_KEY, '0');
       setMood('analyzing');
-      setSpotlightLine('“복채 영상이 끝나는 즉시 8단계 신당 점괘가 펼쳐진다...”');
       void runFullEightStageRoast(computed);
 
+      if (isAdFree) {
+        revealComputedDivination(computed);
+        return;
+      }
+
+      setSpotlightLine('“복채 영상이 끝나는 즉시 8단계 신당 점괘가 펼쳐진다...”');
       const adOutcome = await showNativeDivinationVideoAd('initial_roast');
       if (adOutcome === 'shown_native_ad') {
         revealComputedDivination(computed);
@@ -409,6 +431,11 @@ export default function App() {
     setChatTurnsSinceAd(0);
     void AsyncStorage.setItem(CHAT_AD_TURN_KEY, '0');
     void runFullEightStageRoast(targetPacket);
+    if (isAdFree) {
+      setMood('roast');
+      setShakeTrigger((n) => n + 1);
+      return;
+    }
     const adOutcome = await showNativeDivinationVideoAd('initial_roast');
     if (adOutcome !== 'shown_native_ad') {
       pendingAdRevealRef.current = () => {
@@ -486,12 +513,14 @@ export default function App() {
       return;
     }
 
-    // 2. 이미 사주 원국이 확정된 이후 -> 실시간 사주 상담 (대화 5회마다 복채 동영상 광고 자동 노출!)
-    const nextTurnCount = chatTurnsSinceAd + 1;
-    const triggerChatAd = nextTurnCount >= ADMOB_CONFIG.CHAT_AD_INTERVAL;
+    // 2. 이미 사주 원국이 확정된 이후 -> 실시간 사주 상담 (광고제거 미구매 시 대화 5회마다 광고 노출)
+    const nextTurnCount = isAdFree ? 0 : chatTurnsSinceAd + 1;
+    const triggerChatAd = !isAdFree && nextTurnCount >= ADMOB_CONFIG.CHAT_AD_INTERVAL;
     const updatedTurnCount = triggerChatAd ? 0 : nextTurnCount;
-    setChatTurnsSinceAd(updatedTurnCount);
-    void AsyncStorage.setItem(CHAT_AD_TURN_KEY, String(updatedTurnCount));
+    if (!isAdFree) {
+      setChatTurnsSinceAd(updatedTurnCount);
+      void AsyncStorage.setItem(CHAT_AD_TURN_KEY, String(updatedTurnCount));
+    }
 
     const replyMsgId = `hm-reply-${Date.now()}`;
     setIsChatReplying(true);
@@ -741,6 +770,11 @@ export default function App() {
               onOpenAiSettingsModal={() => setShowAiSettingsModal(true)}
               onResetSession={handleResetSession}
               onGoTitleLobby={handleGoTitleLobby}
+              isAdFree={isAdFree}
+              onOpenRemoveAds={() => {
+                setBillingMsg(null);
+                setShowRemoveAdsModal(true);
+              }}
               compactMode={Boolean(packet)}
               collapsed={stageCollapsed}
               onToggleCollapse={() => setStageCollapsed((v) => !v)}
@@ -936,9 +970,11 @@ export default function App() {
                 quickChips={quickChips}
                 placeholder={
                   packet
-                    ? chatTurnsSinceAd === ADMOB_CONFIG.CHAT_AD_INTERVAL - 1
-                      ? '💬 다음 질문 시 짧은 복채 광고 후 무료 상담 5회가 연장됩니다'
-                      : `현묵에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`
+                    ? isAdFree
+                      ? '현묵에게 궁금한 걸 물어보세요'
+                      : chatTurnsSinceAd === ADMOB_CONFIG.CHAT_AD_INTERVAL - 1
+                        ? '💬 다음 질문 시 짧은 복채 광고 후 무료 상담 5회가 연장됩니다'
+                        : `현묵에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`
                     : '🎙️ 마이크를 누르거나 생년월일·시간·지역·성별을 말해 보세요'
                 }
                 disabled={isChatReplying}
@@ -1044,6 +1080,76 @@ export default function App() {
             if (cb) cb();
           }}
         />
+
+        {/* 광고제거 결제 모달 */}
+        <Modal
+          visible={showRemoveAdsModal}
+          animationType="fade"
+          transparent={true}
+          onRequestClose={() => setShowRemoveAdsModal(false)}
+        >
+          <View style={styles.removeAdsBackdrop}>
+            <View style={styles.removeAdsCard}>
+              <Text style={styles.removeAdsTitle}>광고제거</Text>
+              <Text style={styles.removeAdsDesc}>
+                {isAdFree
+                  ? '광고제거가 이미 적용되어 있습니다.'
+                  : '1회 결제로 앱 내 모든 광고가 나오지 않습니다.'}
+              </Text>
+
+              {billingMsg && (
+                <Text style={styles.removeAdsMsg}>{billingMsg}</Text>
+              )}
+
+              {!isAdFree && (
+                <TouchableOpacity
+                  style={[styles.removeAdsBuyBtn, billingBusy && { opacity: 0.6 }]}
+                  disabled={billingBusy}
+                  onPress={async () => {
+                    setBillingBusy(true);
+                    setBillingMsg(null);
+                    const res = await buyAdFree();
+                    setBillingBusy(false);
+                    if (res.purchased) {
+                      setIsAdFree(true);
+                      setBillingMsg(res.message ?? '광고제거가 적용되었습니다.');
+                    } else if (res.message) {
+                      setBillingMsg(res.message);
+                    }
+                  }}
+                >
+                  <Text style={styles.removeAdsBuyBtnText}>
+                    {billingBusy ? '처리 중...' : `광고제거 (${adFreePriceLabel})`}
+                  </Text>
+                </TouchableOpacity>
+              )}
+
+              <View style={styles.removeAdsFooterRow}>
+                <TouchableOpacity
+                  style={styles.removeAdsSubBtn}
+                  disabled={billingBusy}
+                  onPress={async () => {
+                    setBillingBusy(true);
+                    setBillingMsg(null);
+                    const res = await restoreAdFreePurchase();
+                    setBillingBusy(false);
+                    if (res.restored) setIsAdFree(true);
+                    setBillingMsg(res.message);
+                  }}
+                >
+                  <Text style={styles.removeAdsSubBtnText}>구매 복원</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.removeAdsSubBtn}
+                  onPress={() => setShowRemoveAdsModal(false)}
+                >
+                  <Text style={styles.removeAdsSubBtnText}>닫기</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -1291,5 +1397,68 @@ const styles = StyleSheet.create({
     color: '#E2E8F0',
     fontSize: 12.5,
     fontWeight: '800',
+  },
+  removeAdsBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  removeAdsCard: {
+    width: '100%',
+    maxWidth: 340,
+    backgroundColor: '#111422',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#2B304A',
+    padding: 20,
+    gap: 14,
+  },
+  removeAdsTitle: {
+    color: '#F8FAFC',
+    fontSize: 17,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  removeAdsDesc: {
+    color: '#CBD5E1',
+    fontSize: 13.5,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  removeAdsMsg: {
+    color: '#F3CF7A',
+    fontSize: 12.5,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  removeAdsBuyBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+  },
+  removeAdsBuyBtnText: {
+    color: '#090A10',
+    fontSize: 14.5,
+    fontWeight: '900',
+  },
+  removeAdsFooterRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  removeAdsSubBtn: {
+    flex: 1,
+    backgroundColor: '#1B1F30',
+    borderRadius: 8,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  removeAdsSubBtnText: {
+    color: '#CBD5E1',
+    fontSize: 13,
+    fontWeight: '700',
   },
 });
