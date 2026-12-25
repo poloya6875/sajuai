@@ -126,8 +126,8 @@ export const DailyFortuneModal: React.FC<Props> = ({
       return;
     }
     setSpeaking(true);
-    await speakHyunmukLine('오늘의 운세 대운', {
-      clipId: 'topic_daeun',
+    await speakHyunmukLine('오늘의 일진 운세', {
+      clipId: 'daily_fortune',
       onDone: () => setSpeaking(false),
     });
   };

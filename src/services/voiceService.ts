@@ -26,6 +26,8 @@ export type ShamanVoiceClipId =
   | 'topic_wealth'
   | 'topic_daeun'
   | 'topic_health'
+  | 'daily_fortune'
+  | 'alarm_confirm'
   | 'react_0'
   | 'react_1'
   | 'react_2';
@@ -55,6 +57,8 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   topic_wealth: require('../../assets/voices/topic_wealth.wav'),
   topic_daeun: require('../../assets/voices/topic_daeun.wav'),
   topic_health: require('../../assets/voices/topic_daeun.wav'),
+  daily_fortune: require('../../assets/voices/daily_fortune.wav'),
+  alarm_confirm: require('../../assets/voices/alarm_confirm.wav'),
   react_0: require('../../assets/voices/react_0.wav'),
   react_1: require('../../assets/voices/topic_weakness.wav'),
   react_2: require('../../assets/voices/topic_daeun.wav'),

@@ -1036,7 +1036,7 @@ export default function App() {
                               ? `좋다! 매일 ${formatAlarmTimeKo(preset.h, preset.m)}에 오늘의 일진 운세를 일러주마.`
                               : res.message,
                             'idle',
-                            { speakNow: false }
+                            { clipId: 'alarm_confirm', speakNow: true }
                           );
                         }}
                       >
