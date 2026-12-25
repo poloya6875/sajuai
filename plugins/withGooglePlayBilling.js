@@ -95,7 +95,10 @@ class AdFreeBillingModule(private val reactContext: ReactApplicationContext) :
         client.queryProductDetailsAsync(params) { result, queryResult ->
           val list = queryResult.productDetailsList
           if (result.responseCode == BillingClient.BillingResponseCode.OK && list.isNotEmpty()) {
-            val price = list[0].oneTimePurchaseOfferDetails?.formattedPrice ?: ""
+            val details = list[0]
+            val offer = details.oneTimePurchaseOfferDetailsList?.firstOrNull()
+              ?: details.oneTimePurchaseOfferDetails
+            val price = offer?.formattedPrice ?: ""
             promise.resolve(price)
           } else {
             promise.resolve("")
@@ -153,13 +156,21 @@ class AdFreeBillingModule(private val reactContext: ReactApplicationContext) :
         client.queryProductDetailsAsync(params) { result, queryResult ->
           val list = queryResult.productDetailsList
           if (result.responseCode != BillingClient.BillingResponseCode.OK || list.isEmpty()) {
-            promise.reject("PRODUCT_NOT_FOUND", "스토어에 아직 상품이 등록되지 않았습니다.")
+            val unfetched = queryResult.unfetchedProductList.firstOrNull()?.statusCode
+            val codeInfo = if (unfetched != null) " (code:\$unfetched)" else " (rc:\${result.responseCode})"
+            promise.reject("PRODUCT_NOT_FOUND", "스토어에서 상품을 불러오지 못했습니다.\$codeInfo")
             return@queryProductDetailsAsync
           }
           val details: ProductDetails = list[0]
-          val productParams = BillingFlowParams.ProductDetailsParams.newBuilder()
+          val offer = details.oneTimePurchaseOfferDetailsList?.firstOrNull()
+            ?: details.oneTimePurchaseOfferDetails
+          val productParamsBuilder = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(details)
-            .build()
+          val token = offer?.offerToken
+          if (!token.isNullOrBlank()) {
+            productParamsBuilder.setOfferToken(token)
+          }
+          val productParams = productParamsBuilder.build()
           val flowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productParams))
             .build()

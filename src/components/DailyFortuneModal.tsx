@@ -1,13 +1,18 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Modal,
-  View,
-  Text,
-  TouchableOpacity,
+  Animated,
+  BackHandler,
+  Image,
   ScrollView,
   StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-import { SajuAnalysisPacket } from '../engine/sajuEngine';
+import {
+  calculatePrecisionSaju,
+  SajuAnalysisPacket,
+} from '../engine/sajuEngine';
 import { computeDailyFortune } from '../engine/dailyFortuneEngine';
 import {
   DailyAlarmSetting,
@@ -15,10 +20,18 @@ import {
   formatAlarmTimeKo,
   scheduleDailyFortuneAlarm,
 } from '../services/dailyNotificationService';
+import { SavedSajuSlot } from '../services/recentSajuStorage';
+import {
+  speakHyunmukLine,
+  stopHyunmukSpeech,
+} from '../services/voiceService';
+
+const MASTER_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
 
 interface Props {
   visible: boolean;
   packet: SajuAnalysisPacket | null;
+  recentSlots: SavedSajuSlot[];
   alarmSetting: DailyAlarmSetting;
   onUpdateAlarm: (next: DailyAlarmSetting) => void;
   onClose: () => void;
@@ -27,23 +40,97 @@ interface Props {
 export const DailyFortuneModal: React.FC<Props> = ({
   visible,
   packet,
+  recentSlots,
   alarmSetting,
   onUpdateAlarm,
   onClose,
 }) => {
+  const [selectedId, setSelectedId] = useState<string>(
+    packet ? '__current__' : recentSlots[0]?.id ?? '__current__'
+  );
   const [pickHour, setPickHour] = useState<number>(alarmSetting.hour);
   const [pickMinute, setPickMinute] = useState<number>(alarmSetting.minute);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
+  const [speaking, setSpeaking] = useState<boolean>(false);
+
+  const [fadeAnim] = useState(() => new Animated.Value(1));
+
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      void stopHyunmukSpeech();
+      setSpeaking(false);
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
+
+  const { activePacket, activeOwnerLabel } = useMemo(() => {
+    if (selectedId === '__current__' && packet) {
+      const g = packet.input.gender === 'male' ? '남' : '여';
+      return {
+        activePacket: packet,
+        activeOwnerLabel: `${packet.input.year}.${String(packet.input.month).padStart(2, '0')}.${String(packet.input.day).padStart(2, '0')} ${g} · ${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주`,
+      };
+    }
+    const found =
+      recentSlots.find((s) => s.id === selectedId) ?? recentSlots[0] ?? null;
+    if (found) {
+      try {
+        const calc = calculatePrecisionSaju(found.input);
+        const g = found.input.gender === 'male' ? '남' : '여';
+        return {
+          activePacket: calc,
+          activeOwnerLabel: `${found.input.year}.${String(found.input.month).padStart(2, '0')}.${String(found.input.day).padStart(2, '0')} ${g} · ${calc.pillars.day.ganjiKo}(${calc.pillars.day.ganjiHanja})일주`,
+        };
+      } catch {
+        // fallback below
+      }
+    }
+    if (packet) {
+      const g = packet.input.gender === 'male' ? '남' : '여';
+      return {
+        activePacket: packet,
+        activeOwnerLabel: `${packet.input.year}.${String(packet.input.month).padStart(2, '0')}.${String(packet.input.day).padStart(2, '0')} ${g} · ${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주`,
+      };
+    }
+    return { activePacket: null, activeOwnerLabel: '' };
+  }, [packet, recentSlots, selectedId]);
 
   const report = useMemo(
-    () => (packet ? computeDailyFortune(packet) : null),
-    [packet]
+    () => (activePacket ? computeDailyFortune(activePacket) : null),
+    [activePacket]
   );
 
-  const iljuLabel = packet
-    ? `${packet.pillars.day.ganjiKo}(${packet.pillars.day.ganjiHanja})일주`
+  const iljuLabel = activePacket
+    ? `${activePacket.pillars.day.ganjiKo}(${activePacket.pillars.day.ganjiHanja})일주`
     : undefined;
+
+  const handleSelectTarget = (id: string) => {
+    if (id === selectedId) return;
+    setSelectedId(id);
+    fadeAnim.setValue(0.35);
+    Animated.timing(fadeAnim, {
+      toValue: 1,
+      duration: 240,
+      useNativeDriver: true,
+    }).start();
+  };
+
+  const handleToggleVoice = async () => {
+    if (speaking) {
+      await stopHyunmukSpeech();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    await speakHyunmukLine('오늘의 운세 대운', {
+      clipId: 'topic_daeun',
+      onDone: () => setSpeaking(false),
+    });
+  };
 
   const handleSaveTime = async (h: number, m: number) => {
     setSaving(true);
@@ -63,18 +150,21 @@ export const DailyFortuneModal: React.FC<Props> = ({
     setStatusMsg('오늘의 운세 알림을 껐습니다.');
   };
 
+  const handleClose = () => {
+    void stopHyunmukSpeech();
+    setSpeaking(false);
+    onClose();
+  };
+
+  if (!visible) return null;
+
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent={true}
-      onRequestClose={onClose}
-    >
+    <View style={styles.overlayRoot}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
             <Text style={styles.headerTitle}>오늘의 운세</Text>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <TouchableOpacity style={styles.closeBtn} onPress={handleClose}>
               <Text style={styles.closeText}>닫기</Text>
             </TouchableOpacity>
           </View>
@@ -84,18 +174,86 @@ export const DailyFortuneModal: React.FC<Props> = ({
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.scrollBody}
           >
+            {/* 저장된 사주 목록에서 대상 선택 */}
+            {(packet || recentSlots.length > 0) && (
+              <View style={styles.targetBox}>
+                <Text style={styles.targetLabel}>누구의 오늘 운세를 볼까요?</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {packet && (
+                    <TouchableOpacity
+                      style={[
+                        styles.targetChip,
+                        selectedId === '__current__' && styles.targetChipActive,
+                      ]}
+                      onPress={() => handleSelectTarget('__current__')}
+                    >
+                      <Text
+                        style={[
+                          styles.targetChipText,
+                          selectedId === '__current__' && styles.targetChipTextActive,
+                        ]}
+                      >
+                        현재 사주 ({packet.pillars.day.ganjiKo})
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+                  {recentSlots.map((slot) => {
+                    const active = selectedId === slot.id;
+                    const g = slot.input.gender === 'male' ? '남' : '여';
+                    const shortDate = `${String(slot.input.year).slice(-2)}.${String(slot.input.month).padStart(2, '0')}.${String(slot.input.day).padStart(2, '0')}`;
+                    return (
+                      <TouchableOpacity
+                        key={slot.id}
+                        style={[styles.targetChip, active && styles.targetChipActive]}
+                        onPress={() => handleSelectTarget(slot.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.targetChipText,
+                            active && styles.targetChipTextActive,
+                          ]}
+                        >
+                          {slot.ganjiBadge.split('·')[0].trim()} · {shortDate} {g}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+            )}
+
             {report ? (
-              <>
+              <Animated.View style={{ opacity: fadeAnim, gap: 10 }}>
                 <View style={styles.heroCard}>
-                  <View style={styles.dateRow}>
-                    <Text style={styles.dateText}>
-                      {report.dateLabel} · {report.todayGanjiKo}({report.todayGanjiHanja})일
-                    </Text>
+                  <View style={styles.ownerRow}>
+                    <Image source={MASTER_AVATAR} style={styles.masterThumb} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={styles.ownerBadge} numberOfLines={1}>
+                        {activeOwnerLabel}
+                      </Text>
+                      <Text style={styles.dateText}>
+                        {report.dateLabel} · {report.todayGanjiKo}({report.todayGanjiHanja})일
+                      </Text>
+                    </View>
                     <View style={styles.scoreBadge}>
                       <Text style={styles.scoreText}>{report.score}점</Text>
                     </View>
                   </View>
+
                   <Text style={styles.headline}>{report.headline}</Text>
+
+                  <TouchableOpacity
+                    style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                    onPress={() => void handleToggleVoice()}
+                  >
+                    <Text style={styles.voiceBtnText}>
+                      {speaking ? '■ 현묵 육성 멈추기' : '▶ 현묵 도사 육성 듣기'}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
                 <View style={styles.sectionCard}>
@@ -139,7 +297,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
                     <Text style={styles.luckyVal}>{report.luckyNumber}</Text>
                   </View>
                 </View>
-              </>
+              </Animated.View>
             ) : (
               <View style={styles.sectionCard}>
                 <Text style={styles.secBody}>
@@ -257,22 +415,31 @@ export const DailyFortuneModal: React.FC<Props> = ({
           </ScrollView>
         </View>
       </View>
-    </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  overlayRoot: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+    elevation: 99,
+  },
   backdrop: {
     flex: 1,
     width: '100%',
-    backgroundColor: 'rgba(0,0,0,0.78)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    paddingTop: 18,
     alignItems: 'center',
   },
   sheet: {
+    flex: 1,
     width: '100%',
     maxWidth: 560,
-    maxHeight: '90%',
     backgroundColor: '#0B0D16',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
@@ -306,7 +473,47 @@ const styles = StyleSheet.create({
   scrollBody: {
     width: '100%',
     gap: 10,
-    paddingBottom: 20,
+    paddingBottom: 24,
+  },
+  targetBox: {
+    width: '100%',
+    minWidth: 0,
+    backgroundColor: '#121524',
+    borderRadius: 12,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: '#252B42',
+    gap: 8,
+  },
+  targetLabel: {
+    color: '#94A3B8',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  chipRow: {
+    gap: 7,
+    paddingRight: 8,
+  },
+  targetChip: {
+    backgroundColor: '#181C2E',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderWidth: 1,
+    borderColor: '#2D344E',
+  },
+  targetChipActive: {
+    backgroundColor: '#2A2210',
+    borderColor: '#D4AF37',
+  },
+  targetChipText: {
+    color: '#CBD5E1',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  targetChipTextActive: {
+    color: '#F3CF7A',
+    fontWeight: '800',
   },
   heroCard: {
     width: '100%',
@@ -316,29 +523,40 @@ const styles = StyleSheet.create({
     padding: 14,
     borderWidth: 1,
     borderColor: '#D4AF37',
-    gap: 8,
+    gap: 10,
   },
-  dateRow: {
+  ownerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
+  },
+  masterThumb: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    borderWidth: 1.2,
+    borderColor: '#D4AF37',
+  },
+  ownerBadge: {
+    color: '#F3CF7A',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   dateText: {
-    flex: 1,
-    color: '#CBD5E1',
-    fontSize: 12.5,
-    fontWeight: '700',
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '600',
+    marginTop: 2,
   },
   scoreBadge: {
     backgroundColor: '#D4AF37',
     borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
+    paddingHorizontal: 11,
+    paddingVertical: 4,
   },
   scoreText: {
     color: '#090A10',
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '900',
   },
   headline: {
@@ -347,25 +565,43 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     lineHeight: 22,
   },
+  voiceBtn: {
+    alignSelf: 'flex-start',
+    backgroundColor: '#1F253D',
+    borderWidth: 1,
+    borderColor: '#3B456B',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  voiceBtnActive: {
+    backgroundColor: '#3B1926',
+    borderColor: '#E11D48',
+  },
+  voiceBtnText: {
+    color: '#E2E8F0',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
   sectionCard: {
     width: '100%',
     minWidth: 0,
     backgroundColor: '#121524',
     borderRadius: 12,
-    padding: 13,
+    padding: 12,
     borderWidth: 1,
-    borderColor: '#252A40',
+    borderColor: '#252B42',
     gap: 5,
   },
   secLabel: {
     color: '#F3CF7A',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   secBody: {
     color: '#E2E8F0',
     fontSize: 13.5,
-    lineHeight: 20,
+    lineHeight: 20.5,
   },
   luckyRow: {
     flexDirection: 'row',
@@ -374,12 +610,13 @@ const styles = StyleSheet.create({
   luckyBox: {
     flex: 1,
     backgroundColor: '#121524',
-    borderRadius: 10,
-    padding: 10,
+    borderRadius: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderWidth: 1,
-    borderColor: '#252A40',
+    borderColor: '#252B42',
     alignItems: 'center',
-    gap: 3,
+    gap: 4,
   },
   luckyKey: {
     color: '#94A3B8',
@@ -387,17 +624,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   luckyVal: {
-    color: '#F3CF7A',
-    fontSize: 12.5,
+    color: '#F8FAFC',
+    fontSize: 13,
     fontWeight: '800',
     textAlign: 'center',
   },
   alarmCard: {
-    backgroundColor: '#141728',
+    width: '100%',
+    minWidth: 0,
+    backgroundColor: '#141829',
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#333B59',
+    borderColor: '#323A58',
     gap: 10,
     marginTop: 4,
   },
@@ -422,27 +661,28 @@ const styles = StyleSheet.create({
   },
   presetBtn: {
     flex: 1,
-    backgroundColor: '#1C2036',
-    borderRadius: 8,
+    backgroundColor: '#1C2237',
+    borderRadius: 9,
     paddingVertical: 8,
     alignItems: 'center',
     borderWidth: 1,
-    borderColor: '#2E3554',
+    borderColor: '#2E3652',
   },
   presetBtnActive: {
+    backgroundColor: '#2E2612',
     borderColor: '#D4AF37',
-    backgroundColor: '#292212',
   },
   presetBtnText: {
-    color: '#F8FAFC',
+    color: '#E2E8F0',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   stepperRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 12,
+    gap: 14,
+    paddingVertical: 4,
   },
   stepperCol: {
     alignItems: 'center',
@@ -456,35 +696,35 @@ const styles = StyleSheet.create({
   stepperControls: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    gap: 10,
   },
   stepBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#1E243B',
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: '#1F253D',
+    borderWidth: 1,
+    borderColor: '#353F60',
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: '#374166',
   },
   stepBtnText: {
     color: '#F8FAFC',
-    fontSize: 16,
-    fontWeight: '900',
+    fontSize: 18,
+    fontWeight: '800',
   },
   stepVal: {
     color: '#F3CF7A',
-    fontSize: 18,
+    fontSize: 20,
     fontWeight: '900',
-    minWidth: 28,
+    minWidth: 32,
     textAlign: 'center',
   },
   colon: {
     color: '#94A3B8',
     fontSize: 20,
     fontWeight: '900',
-    marginTop: 16,
+    marginTop: 14,
   },
   alarmBtnRow: {
     flexDirection: 'row',
@@ -503,21 +743,19 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   offAlarmBtn: {
-    backgroundColor: '#231722',
+    backgroundColor: '#252B42',
     borderRadius: 10,
-    paddingHorizontal: 14,
+    paddingHorizontal: 16,
     paddingVertical: 11,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#6B2A3E',
   },
   offAlarmBtnText: {
-    color: '#FDA4AF',
+    color: '#CBD5E1',
     fontSize: 13,
-    fontWeight: '800',
+    fontWeight: '700',
   },
   statusMsg: {
-    color: '#93C5FD',
+    color: '#F3CF7A',
     fontSize: 12,
     fontWeight: '700',
     textAlign: 'center',

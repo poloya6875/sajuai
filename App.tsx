@@ -794,6 +794,7 @@ export default function App() {
         <DailyFortuneModal
           visible={showDailyFortuneModal}
           packet={fallbackDailyPacket}
+          recentSlots={recentSlots}
           alarmSetting={dailyAlarmSetting}
           onUpdateAlarm={setDailyAlarmSetting}
           onClose={() => setShowDailyFortuneModal(false)}
@@ -1275,6 +1276,7 @@ export default function App() {
         <DailyFortuneModal
           visible={showDailyFortuneModal}
           packet={fallbackDailyPacket}
+          recentSlots={recentSlots}
           alarmSetting={dailyAlarmSetting}
           onUpdateAlarm={setDailyAlarmSetting}
           onClose={() => setShowDailyFortuneModal(false)}

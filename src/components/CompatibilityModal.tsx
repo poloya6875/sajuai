@@ -1,12 +1,15 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Modal,
-  View,
-  Text,
-  TouchableOpacity,
+  Animated,
+  BackHandler,
+  Image,
+  Keyboard,
   ScrollView,
-  TextInput,
   StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
 } from 'react-native';
 import {
   BirthInput,
@@ -14,14 +17,51 @@ import {
   Gender,
   SajuAnalysisPacket,
 } from '../engine/sajuEngine';
-import { computeSajuCompatibility } from '../engine/compatibilityEngine';
+import {
+  CompatibilityReport,
+  computeSajuCompatibility,
+} from '../engine/compatibilityEngine';
 import { DEMO_PRESET_SLOTS, SavedSajuSlot } from '../services/recentSajuStorage';
+import {
+  speakHyunmukLine,
+  stopHyunmukSpeech,
+} from '../services/voiceService';
+
+const MASTER_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
+const MASTER_ANALYZING = require('../../assets/characters/master_analyzing.jpg');
 
 interface Props {
   visible: boolean;
   currentPacket: SajuAnalysisPacket | null;
   recentSlots: SavedSajuSlot[];
   onClose: () => void;
+}
+
+type ModalPhase = 'input' | 'analyzing' | 'result';
+
+function buildHyunmukVerdictQuote(
+  score: number,
+  dayA: string,
+  dayB: string
+): string {
+  if (score >= 86) {
+    return `허어... ${dayA}일주와 ${dayB}일주는 서로 빈 오행을 딱 채워주는 귀한 궁합이로구나. 만나면 시너지가 확 살아난다!`;
+  }
+  if (score >= 74) {
+    return `꽤 궁합이 맞는 편이다. 다만 편해질수록 말투가 거칠어질 수 있으니, 서로 자존심 건드리는 선만 지켜라.`;
+  }
+  if (score >= 62) {
+    return `끌리는 맛은 분명 있는데 생활 리듬과 고집이 부딪히는 구간이 보인다. 맞추려는 의지가 있어야 오래 간다.`;
+  }
+  return `쯧... 처음엔 묘하게 끌려도 서로 긁어대는 기운이 꽤 섞여 있다. 감정적으로 몰아붙이지 말고 거리를 조절해라!`;
+}
+
+function formatPersonMeta(packet: SajuAnalysisPacket): string {
+  const g = packet.input.gender === 'male' ? '남' : '여';
+  const yy = String(packet.input.year).slice(-2);
+  const mm = String(packet.input.month).padStart(2, '0');
+  const dd = String(packet.input.day).padStart(2, '0');
+  return `${yy}.${mm}.${dd} ${g} · ${packet.pillars.day.ganjiKo}일주`;
 }
 
 export const CompatibilityModal: React.FC<Props> = ({
@@ -31,7 +71,10 @@ export const CompatibilityModal: React.FC<Props> = ({
   onClose,
 }) => {
   const availableSlots = recentSlots.length > 0 ? recentSlots : DEMO_PRESET_SLOTS;
-  const [slotAId, setSlotAId] = useState<string>(availableSlots[0]?.id ?? '');
+  const [phase, setPhase] = useState<ModalPhase>('input');
+  const [slotAId, setSlotAId] = useState<string>(
+    currentPacket ? '__current__' : availableSlots[0]?.id ?? ''
+  );
   const [partnerMode, setPartnerMode] = useState<'slot' | 'manual'>(
     availableSlots.length >= 2 ? 'slot' : 'manual'
   );
@@ -46,9 +89,71 @@ export const CompatibilityModal: React.FC<Props> = ({
   const [genderB, setGenderB] = useState<Gender>('female');
   const [manualErr, setManualErr] = useState<string | null>(null);
 
-  const packetA = useMemo(() => {
+  // 분석 연출 & 결과 상태
+  const [analyzeStep, setAnalyzeStep] = useState<number>(0);
+  const [speaking, setSpeaking] = useState<boolean>(false);
+  const [resultBundle, setResultBundle] = useState<{
+    packetA: SajuAnalysisPacket;
+    packetB: SajuAnalysisPacket;
+    compat: CompatibilityReport;
+  } | null>(null);
+
+  const [pulseAnim] = useState(() => new Animated.Value(1));
+  const [revealOpacity] = useState(() => new Animated.Value(0));
+  const [revealTranslate] = useState(() => new Animated.Value(20));
+  const [scoreBarAnim] = useState(() => new Animated.Value(0));
+  const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+
+  const clearAllTimers = () => {
+    timersRef.current.forEach((t) => clearTimeout(t));
+    timersRef.current = [];
+  };
+
+  useEffect(() => {
+    return () => {
+      clearAllTimers();
+      void stopHyunmukSpeech();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!visible) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      clearAllTimers();
+      Keyboard.dismiss();
+      void stopHyunmukSpeech();
+      setSpeaking(false);
+      setPhase('input');
+      onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [visible, onClose]);
+
+  useEffect(() => {
+    if (phase !== 'analyzing') return;
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.07,
+          duration: 520,
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 0.96,
+          duration: 520,
+          useNativeDriver: true,
+        }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [phase, pulseAnim]);
+
+  const resolvedPacketA = useMemo(() => {
     if (currentPacket && slotAId === '__current__') return currentPacket;
-    const found = availableSlots.find((s) => s.id === slotAId) ?? availableSlots[0];
+    const found =
+      availableSlots.find((s) => s.id === slotAId) ?? availableSlots[0];
     if (!found) return currentPacket;
     try {
       return calculatePrecisionSaju(found.input);
@@ -57,9 +162,12 @@ export const CompatibilityModal: React.FC<Props> = ({
     }
   }, [availableSlots, currentPacket, slotAId]);
 
-  const packetB = useMemo(() => {
+  const resolvePacketB = (): SajuAnalysisPacket | null => {
     if (partnerMode === 'slot') {
-      const found = availableSlots.find((s) => s.id === slotBId) ?? availableSlots[1] ?? availableSlots[0];
+      const found =
+        availableSlots.find((s) => s.id === slotBId) ??
+        availableSlots[1] ??
+        availableSlots[0];
       if (!found) return null;
       try {
         return calculatePrecisionSaju(found.input);
@@ -70,7 +178,17 @@ export const CompatibilityModal: React.FC<Props> = ({
     const y = Number(yearStr);
     const m = Number(monthStr);
     const d = Number(dayStr);
-    if (!y || y < 1920 || y > 2026 || !m || m < 1 || m > 12 || !d || d < 1 || d > 31) {
+    if (
+      !y ||
+      y < 1920 ||
+      y > 2026 ||
+      !m ||
+      m < 1 ||
+      m > 12 ||
+      !d ||
+      d < 1 ||
+      d > 31
+    ) {
       return null;
     }
     try {
@@ -92,222 +210,511 @@ export const CompatibilityModal: React.FC<Props> = ({
     } catch {
       return null;
     }
-  }, [availableSlots, dayStr, genderB, monthStr, partnerMode, slotBId, yearStr]);
+  };
 
-  const compat = useMemo(() => {
-    if (!packetA || !packetB) return null;
-    return computeSajuCompatibility(packetA, packetB);
-  }, [packetA, packetB]);
+  const handleRunCompatibility = () => {
+    Keyboard.dismiss();
+    if (!resolvedPacketA) {
+      setManualErr('먼저 내 기준 사주를 선택해 주세요.');
+      return;
+    }
+    const packetB = resolvePacketB();
+    if (!packetB) {
+      setManualErr('상대방 생년월일(양력 1920~2026년)을 정확히 입력해 주세요.');
+      return;
+    }
+    setManualErr(null);
+
+    const compat = computeSajuCompatibility(resolvedPacketA, packetB);
+    setResultBundle({
+      packetA: resolvedPacketA,
+      packetB,
+      compat,
+    });
+
+    clearAllTimers();
+    setAnalyzeStep(0);
+    setPhase('analyzing');
+
+    // 현묵 도사 실제 육성 재생
+    setSpeaking(true);
+    void speakHyunmukLine('연애 궁합', {
+      clipId: 'topic_love',
+      onDone: () => setSpeaking(false),
+    });
+
+    const t1 = setTimeout(() => setAnalyzeStep(1), 520);
+    const t2 = setTimeout(() => setAnalyzeStep(2), 1040);
+    const t3 = setTimeout(() => {
+      setPhase('result');
+      revealOpacity.setValue(0);
+      revealTranslate.setValue(22);
+      scoreBarAnim.setValue(0);
+      Animated.parallel([
+        Animated.timing(revealOpacity, {
+          toValue: 1,
+          duration: 360,
+          useNativeDriver: true,
+        }),
+        Animated.timing(revealTranslate, {
+          toValue: 0,
+          duration: 360,
+          useNativeDriver: true,
+        }),
+        Animated.timing(scoreBarAnim, {
+          toValue: Math.max(12, Math.min(100, compat.score)),
+          duration: 680,
+          useNativeDriver: false,
+        }),
+      ]).start();
+    }, 1520);
+
+    timersRef.current = [t1, t2, t3];
+  };
+
+  const handleToggleVoice = async () => {
+    if (speaking) {
+      await stopHyunmukSpeech();
+      setSpeaking(false);
+      return;
+    }
+    setSpeaking(true);
+    await speakHyunmukLine('연애 궁합', {
+      clipId: 'topic_love',
+      onDone: () => setSpeaking(false),
+    });
+  };
+
+  const handleClose = () => {
+    clearAllTimers();
+    Keyboard.dismiss();
+    void stopHyunmukSpeech();
+    setSpeaking(false);
+    setPhase('input');
+    setManualErr(null);
+    onClose();
+  };
+
+  const analyzeLines = [
+    '두 사람의 일간과 배우자궁을 펼쳐 보는 중이다...',
+    '오행의 합(合)과 충(沖), 원진살을 대조하는 중...',
+    '좋다. 두 사람 인연의 결이 선명히 잡혔다!',
+  ];
+
+  if (!visible) return null;
 
   return (
-    <Modal
-      visible={visible}
-      animationType="slide"
-      transparent={true}
-      onRequestClose={onClose}
-    >
+    <View style={styles.overlayRoot}>
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
           <View style={styles.header}>
             <Text style={styles.headerTitle}>궁합 보기</Text>
-            <TouchableOpacity style={styles.closeBtn} onPress={onClose}>
+            <TouchableOpacity style={styles.closeBtn} onPress={handleClose}>
               <Text style={styles.closeText}>닫기</Text>
             </TouchableOpacity>
           </View>
 
-          <ScrollView
-            style={{ width: '100%' }}
-            showsVerticalScrollIndicator={false}
-            contentContainerStyle={styles.scrollBody}
-            keyboardShouldPersistTaps="handled"
-          >
-            {/* 기준 사람 A 선택 */}
-            <View style={styles.pickerCard}>
-              <Text style={styles.pickerLabel}>나 (기준 사주)</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                {currentPacket && (
-                  <TouchableOpacity
-                    style={[
-                      styles.personChip,
-                      slotAId === '__current__' && styles.personChipActive,
-                    ]}
-                    onPress={() => setSlotAId('__current__')}
-                  >
-                    <Text style={styles.personChipText}>
-                      현재 사주 ({currentPacket.pillars.day.ganjiKo})
-                    </Text>
-                  </TouchableOpacity>
-                )}
-                {availableSlots.map((s) => (
-                  <TouchableOpacity
-                    key={`a-${s.id}`}
-                    style={[
-                      styles.personChip,
-                      slotAId === s.id && styles.personChipActive,
-                    ]}
-                    onPress={() => setSlotAId(s.id)}
-                  >
-                    <Text style={styles.personChipText}>
-                      {s.ganjiBadge.split('·')[0].trim()} ({s.birthSummary.slice(0, 10)})
-                    </Text>
-                  </TouchableOpacity>
-                ))}
-              </ScrollView>
-            </View>
-
-            {/* 상대방 B 선택 (저장된 사주 or 빠른 생년월일 입력) */}
-            <View style={styles.pickerCard}>
-              <View style={styles.partnerHeaderRow}>
-                <Text style={styles.pickerLabel}>상대방</Text>
-                <View style={styles.modeToggle}>
-                  <TouchableOpacity
-                    style={[styles.modeBtn, partnerMode === 'slot' && styles.modeBtnActive]}
-                    onPress={() => setPartnerMode('slot')}
-                  >
-                    <Text style={styles.modeBtnText}>저장 목록</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.modeBtn, partnerMode === 'manual' && styles.modeBtnActive]}
-                    onPress={() => setPartnerMode('manual')}
-                  >
-                    <Text style={styles.modeBtnText}>직접 입력</Text>
-                  </TouchableOpacity>
+          {/* 1단계: 대상 선택 & 직접 입력 */}
+          {phase === 'input' && (
+            <ScrollView
+              style={{ width: '100%' }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollBody}
+              keyboardShouldPersistTaps="handled"
+            >
+              <View style={styles.masterIntroCard}>
+                <Image source={MASTER_AVATAR} style={styles.masterThumb} />
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.masterName}>현묵(玄墨) 도사</Text>
+                  <Text style={styles.masterIntroText}>
+                    “두 사람의 생년월일을 대보거라. 합인지 충인지 내가 직접 갈라주지.”
+                  </Text>
                 </View>
               </View>
 
-              {partnerMode === 'slot' ? (
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
-                  {availableSlots.map((s) => (
+              {/* 기준 사람 A 선택 */}
+              <View style={styles.pickerCard}>
+                <Text style={styles.pickerLabel}>나 (기준 사주)</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.chipRow}
+                >
+                  {currentPacket && (
                     <TouchableOpacity
-                      key={`b-${s.id}`}
                       style={[
                         styles.personChip,
-                        slotBId === s.id && styles.personChipActive,
+                        slotAId === '__current__' && styles.personChipActive,
                       ]}
-                      onPress={() => setSlotBId(s.id)}
+                      onPress={() => setSlotAId('__current__')}
                     >
-                      <Text style={styles.personChipText}>
-                        {s.ganjiBadge.split('·')[0].trim()} ({s.birthSummary.slice(0, 10)})
+                      <Text
+                        style={[
+                          styles.personChipText,
+                          slotAId === '__current__' && styles.personChipTextActive,
+                        ]}
+                      >
+                        현재 사주 ({currentPacket.pillars.day.ganjiKo})
                       </Text>
                     </TouchableOpacity>
-                  ))}
+                  )}
+                  {availableSlots.map((s) => {
+                    const active = slotAId === s.id;
+                    const g = s.input.gender === 'male' ? '남' : '여';
+                    const shortDate = `${String(s.input.year).slice(-2)}.${String(s.input.month).padStart(2, '0')}.${String(s.input.day).padStart(2, '0')}`;
+                    return (
+                      <TouchableOpacity
+                        key={`a-${s.id}`}
+                        style={[styles.personChip, active && styles.personChipActive]}
+                        onPress={() => setSlotAId(s.id)}
+                      >
+                        <Text
+                          style={[
+                            styles.personChipText,
+                            active && styles.personChipTextActive,
+                          ]}
+                        >
+                          {s.ganjiBadge.split('·')[0].trim()} · {shortDate} {g}
+                        </Text>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </ScrollView>
-              ) : (
-                <View style={styles.manualRow}>
-                  <TextInput
-                    style={[styles.dateInput, { flex: 1.4 }]}
-                    value={yearStr}
-                    onChangeText={(v) => {
-                      setYearStr(v.replace(/[^0-9]/g, '').slice(0, 4));
-                      setManualErr(null);
-                    }}
-                    keyboardType="number-pad"
-                    placeholder="년(1996)"
-                    placeholderTextColor="#64748B"
-                  />
-                  <TextInput
-                    style={styles.dateInput}
-                    value={monthStr}
-                    onChangeText={(v) => {
-                      setMonthStr(v.replace(/[^0-9]/g, '').slice(0, 2));
-                      setManualErr(null);
-                    }}
-                    keyboardType="number-pad"
-                    placeholder="월"
-                    placeholderTextColor="#64748B"
-                  />
-                  <TextInput
-                    style={styles.dateInput}
-                    value={dayStr}
-                    onChangeText={(v) => {
-                      setDayStr(v.replace(/[^0-9]/g, '').slice(0, 2));
-                      setManualErr(null);
-                    }}
-                    keyboardType="number-pad"
-                    placeholder="일"
-                    placeholderTextColor="#64748B"
-                  />
-                  <TouchableOpacity
-                    style={[styles.genderBtn, genderB === 'male' && styles.genderBtnActive]}
-                    onPress={() => setGenderB('male')}
-                  >
-                    <Text style={styles.genderBtnText}>남</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.genderBtn, genderB === 'female' && styles.genderBtnActive]}
-                    onPress={() => setGenderB('female')}
-                  >
-                    <Text style={styles.genderBtnText}>여</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-              {manualErr && <Text style={styles.errText}>{manualErr}</Text>}
-            </View>
+              </View>
 
-            {/* 궁합 결과 카드 */}
-            {compat && packetA && packetB ? (
-              <>
-                <View style={styles.scoreHero}>
-                  <View style={styles.pairRow}>
-                    <Text style={styles.pairBadge}>
-                      {packetA.pillars.day.ganjiKo}일주 × {packetB.pillars.day.ganjiKo}일주
+              {/* 상대방 B 선택 (저장된 사주 or 빠른 생년월일 입력) */}
+              <View style={styles.pickerCard}>
+                <View style={styles.partnerHeaderRow}>
+                  <Text style={styles.pickerLabel}>상대방</Text>
+                  <View style={styles.modeToggle}>
+                    <TouchableOpacity
+                      style={[
+                        styles.modeBtn,
+                        partnerMode === 'slot' && styles.modeBtnActive,
+                      ]}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setPartnerMode('slot');
+                        setManualErr(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.modeBtnText,
+                          partnerMode === 'slot' && styles.modeBtnTextActive,
+                        ]}
+                      >
+                        저장 목록
+                      </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={[
+                        styles.modeBtn,
+                        partnerMode === 'manual' && styles.modeBtnActive,
+                      ]}
+                      onPress={() => {
+                        setPartnerMode('manual');
+                        setManualErr(null);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.modeBtnText,
+                          partnerMode === 'manual' && styles.modeBtnTextActive,
+                        ]}
+                      >
+                        직접 입력
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                {partnerMode === 'slot' ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.chipRow}
+                  >
+                    {availableSlots.map((s) => {
+                      const active = slotBId === s.id;
+                      const g = s.input.gender === 'male' ? '남' : '여';
+                      const shortDate = `${String(s.input.year).slice(-2)}.${String(s.input.month).padStart(2, '0')}.${String(s.input.day).padStart(2, '0')}`;
+                      return (
+                        <TouchableOpacity
+                          key={`b-${s.id}`}
+                          style={[styles.personChip, active && styles.personChipActive]}
+                          onPress={() => setSlotBId(s.id)}
+                        >
+                          <Text
+                            style={[
+                              styles.personChipText,
+                              active && styles.personChipTextActive,
+                            ]}
+                          >
+                            {s.ganjiBadge.split('·')[0].trim()} · {shortDate} {g}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </ScrollView>
+                ) : (
+                  <View style={{ gap: 8 }}>
+                    <Text style={styles.manualHint}>
+                      상대방 양력 생년월일과 성별을 입력하세요
                     </Text>
-                    <View style={styles.scorePill}>
-                      <Text style={styles.scorePillText}>{compat.score}점</Text>
+                    <View style={styles.manualRow}>
+                      <TextInput
+                        style={[styles.dateInput, { flex: 1.5 }]}
+                        value={yearStr}
+                        onChangeText={(v) => {
+                          setYearStr(v.replace(/[^0-9]/g, '').slice(0, 4));
+                          setManualErr(null);
+                        }}
+                        keyboardType="number-pad"
+                        returnKeyType="done"
+                        onSubmitEditing={() => Keyboard.dismiss()}
+                        placeholder="년(1996)"
+                        placeholderTextColor="#64748B"
+                      />
+                      <TextInput
+                        style={styles.dateInput}
+                        value={monthStr}
+                        onChangeText={(v) => {
+                          setMonthStr(v.replace(/[^0-9]/g, '').slice(0, 2));
+                          setManualErr(null);
+                        }}
+                        keyboardType="number-pad"
+                        returnKeyType="done"
+                        onSubmitEditing={() => Keyboard.dismiss()}
+                        placeholder="월"
+                        placeholderTextColor="#64748B"
+                      />
+                      <TextInput
+                        style={styles.dateInput}
+                        value={dayStr}
+                        onChangeText={(v) => {
+                          setDayStr(v.replace(/[^0-9]/g, '').slice(0, 2));
+                          setManualErr(null);
+                        }}
+                        keyboardType="number-pad"
+                        returnKeyType="done"
+                        onSubmitEditing={() => Keyboard.dismiss()}
+                        placeholder="일"
+                        placeholderTextColor="#64748B"
+                      />
+                      <TouchableOpacity
+                        style={[
+                          styles.genderBtn,
+                          genderB === 'male' && styles.genderBtnActive,
+                        ]}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setGenderB('male');
+                        }}
+                      >
+                        <Text style={styles.genderBtnText}>남</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={[
+                          styles.genderBtn,
+                          genderB === 'female' && styles.genderBtnActive,
+                        ]}
+                        onPress={() => {
+                          Keyboard.dismiss();
+                          setGenderB('female');
+                        }}
+                      >
+                        <Text style={styles.genderBtnText}>여</Text>
+                      </TouchableOpacity>
                     </View>
                   </View>
-                  <Text style={styles.gradeTitle}>{compat.gradeLabel}</Text>
-                  <Text style={styles.summaryLine}>{compat.summaryLine}</Text>
+                )}
+                {manualErr && <Text style={styles.errText}>{manualErr}</Text>}
+              </View>
+
+              <TouchableOpacity
+                style={styles.runBtn}
+                activeOpacity={0.86}
+                onPress={handleRunCompatibility}
+              >
+                <Text style={styles.runBtnText}>현묵 도사에게 궁합 물어보기</Text>
+              </TouchableOpacity>
+            </ScrollView>
+          )}
+
+          {/* 2단계: 현묵 도사 점괘 분석 연출 */}
+          {phase === 'analyzing' && resultBundle && (
+            <View style={styles.analyzingStage}>
+              <Animated.View
+                style={[
+                  styles.auraRing,
+                  { transform: [{ scale: pulseAnim }] },
+                ]}
+              >
+                <Image
+                  source={MASTER_ANALYZING}
+                  style={styles.analyzingPortrait}
+                />
+              </Animated.View>
+
+              <View style={styles.matchupPill}>
+                <Text style={styles.matchupText}>
+                  {resultBundle.packetA.pillars.day.ganjiKo}일주  ×  {resultBundle.packetB.pillars.day.ganjiKo}일주
+                </Text>
+              </View>
+
+              <Text style={styles.analyzingTitle}>현묵 도사가 궁합을 짚는 중...</Text>
+              <Text style={styles.analyzingStepText}>
+                “{analyzeLines[analyzeStep]}”
+              </Text>
+            </View>
+          )}
+
+          {/* 3단계: 드라마틱 결과 공개 */}
+          {phase === 'result' && resultBundle && (
+            <ScrollView
+              style={{ width: '100%' }}
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.scrollBody}
+            >
+              <Animated.View
+                style={{
+                  opacity: revealOpacity,
+                  transform: [{ translateY: revealTranslate }],
+                  gap: 10,
+                }}
+              >
+                {/* 현묵 도사 직설 한마디 + 육성 */}
+                <View style={styles.verdictSpeechCard}>
+                  <Image source={MASTER_AVATAR} style={styles.masterThumbLg} />
+                  <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
+                    <View style={styles.verdictTopRow}>
+                      <Text style={styles.masterName}>현묵(玄墨)의 궁합 한마디</Text>
+                      <TouchableOpacity
+                        style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                        onPress={() => void handleToggleVoice()}
+                      >
+                        <Text style={styles.voiceBtnText}>
+                          {speaking ? '■ 멈추기' : '▶ 육성'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={styles.verdictQuote}>
+                      “
+                      {buildHyunmukVerdictQuote(
+                        resultBundle.compat.score,
+                        resultBundle.packetA.pillars.day.ganjiKo,
+                        resultBundle.packetB.pillars.day.ganjiKo
+                      )}
+                      ”
+                    </Text>
+                  </View>
+                </View>
+
+                {/* 궁합 점수 히어로 + 게이지 바 */}
+                <View style={styles.scoreHero}>
+                  <Text style={styles.peopleMetaLine}>
+                    나({formatPersonMeta(resultBundle.packetA)}) × 상대({formatPersonMeta(resultBundle.packetB)})
+                  </Text>
+                  <View style={styles.pairRow}>
+                    <Text style={styles.gradeTitle}>
+                      {resultBundle.compat.gradeLabel}
+                    </Text>
+                    <View style={styles.scorePill}>
+                      <Text style={styles.scorePillText}>
+                        {resultBundle.compat.score}점
+                      </Text>
+                    </View>
+                  </View>
+
+                  <View style={styles.gaugeTrack}>
+                    <Animated.View
+                      style={[
+                        styles.gaugeFill,
+                        {
+                          width: scoreBarAnim.interpolate({
+                            inputRange: [0, 100],
+                            outputRange: ['0%', '100%'],
+                          }),
+                        },
+                      ]}
+                    />
+                  </View>
+
+                  <Text style={styles.summaryLine}>
+                    {resultBundle.compat.summaryLine}
+                  </Text>
                 </View>
 
                 <View style={styles.sectionCard}>
                   <Text style={styles.secLabel}>성향 · 가치관 (일간 궁합)</Text>
-                  <Text style={styles.secBody}>{compat.stemRelationText.replace(/\*\*/g, '')}</Text>
+                  <Text style={styles.secBody}>
+                    {resultBundle.compat.stemRelationText.replace(/\*\*/g, '')}
+                  </Text>
                 </View>
 
                 <View style={styles.sectionCard}>
                   <Text style={styles.secLabel}>속마음 · 생활 호흡 (일지 궁합)</Text>
-                  <Text style={styles.secBody}>{compat.branchRelationText.replace(/\*\*/g, '')}</Text>
+                  <Text style={styles.secBody}>
+                    {resultBundle.compat.branchRelationText.replace(/\*\*/g, '')}
+                  </Text>
                 </View>
 
                 <View style={styles.sectionCard}>
                   <Text style={styles.secLabel}>오행 상호 보완</Text>
-                  <Text style={styles.secBody}>{compat.elementComplementText.replace(/\*\*/g, '')}</Text>
+                  <Text style={styles.secBody}>
+                    {resultBundle.compat.elementComplementText.replace(/\*\*/g, '')}
+                  </Text>
                 </View>
 
                 <View style={styles.sectionCard}>
-                  <Text style={styles.secLabel}>주의할 점 · 조언</Text>
+                  <Text style={styles.secLabel}>주의할 점 · 현묵의 처방</Text>
                   <Text style={styles.secBody}>
-                    {compat.conflictWarningText} {compat.adviceText.replace(/\*\*/g, '')}
+                    {resultBundle.compat.conflictWarningText}{' '}
+                    {resultBundle.compat.adviceText.replace(/\*\*/g, '')}
                   </Text>
                 </View>
-              </>
-            ) : (
-              <View style={styles.sectionCard}>
-                <Text style={styles.secBody}>
-                  상대방 생년월일(양력)을 정확히 입력하면 즉시 두 사람의 궁합을 계산합니다.
-                </Text>
-              </View>
-            )}
-          </ScrollView>
+
+                <TouchableOpacity
+                  style={styles.retryBtn}
+                  onPress={() => {
+                    void stopHyunmukSpeech();
+                    setSpeaking(false);
+                    setPhase('input');
+                  }}
+                >
+                  <Text style={styles.retryBtnText}>다른 사람과 다시 궁합 보기</Text>
+                </TouchableOpacity>
+              </Animated.View>
+            </ScrollView>
+          )}
         </View>
       </View>
-    </Modal>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
+  overlayRoot: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 9999,
+    elevation: 99,
+  },
   backdrop: {
     flex: 1,
     width: '100%',
-    backgroundColor: 'rgba(0,0,0,0.78)',
-    justifyContent: 'flex-end',
+    backgroundColor: 'rgba(0,0,0,0.82)',
+    paddingTop: 18,
     alignItems: 'center',
   },
   sheet: {
+    flex: 1,
     width: '100%',
     maxWidth: 560,
-    maxHeight: '90%',
     backgroundColor: '#0B0D16',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
@@ -340,8 +747,43 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     width: '100%',
-    gap: 10,
-    paddingBottom: 20,
+    gap: 12,
+    paddingBottom: 28,
+  },
+  masterIntroCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    backgroundColor: '#14182B',
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#31395A',
+  },
+  masterThumb: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.3,
+    borderColor: '#D4AF37',
+  },
+  masterThumbLg: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    borderWidth: 1.5,
+    borderColor: '#D4AF37',
+  },
+  masterName: {
+    color: '#F3CF7A',
+    fontSize: 12.5,
+    fontWeight: '800',
+    marginBottom: 2,
+  },
+  masterIntroText: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    lineHeight: 19,
   },
   pickerCard: {
     width: '100%',
@@ -350,11 +792,11 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
     borderWidth: 1,
-    borderColor: '#252A40',
-    gap: 8,
+    borderColor: '#252B42',
+    gap: 9,
   },
   pickerLabel: {
-    color: '#CBD5E1',
+    color: '#F3CF7A',
     fontSize: 12.5,
     fontWeight: '800',
   },
@@ -365,81 +807,196 @@ const styles = StyleSheet.create({
   },
   modeToggle: {
     flexDirection: 'row',
-    gap: 6,
+    backgroundColor: '#1A1F33',
+    borderRadius: 8,
+    padding: 2,
+    gap: 2,
   },
   modeBtn: {
     paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingVertical: 5,
     borderRadius: 6,
-    backgroundColor: '#1B2036',
   },
   modeBtnActive: {
     backgroundColor: '#D4AF37',
   },
   modeBtnText: {
-    color: '#E2E8F0',
+    color: '#94A3B8',
     fontSize: 11.5,
-    fontWeight: '800',
+    fontWeight: '700',
+  },
+  modeBtnTextActive: {
+    color: '#090A10',
+    fontWeight: '900',
   },
   chipRow: {
-    flexDirection: 'row',
-    gap: 8,
+    gap: 7,
+    paddingRight: 8,
   },
   personChip: {
-    backgroundColor: '#1B2036',
-    paddingHorizontal: 11,
+    backgroundColor: '#181C2E',
+    borderRadius: 999,
+    paddingHorizontal: 12,
     paddingVertical: 7,
-    borderRadius: 8,
     borderWidth: 1,
-    borderColor: '#2F3758',
+    borderColor: '#2D344E',
   },
   personChipActive: {
+    backgroundColor: '#2A2210',
     borderColor: '#D4AF37',
-    backgroundColor: '#2B2212',
   },
   personChipText: {
-    color: '#F8FAFC',
+    color: '#CBD5E1',
     fontSize: 12,
     fontWeight: '700',
+  },
+  personChipTextActive: {
+    color: '#F3CF7A',
+    fontWeight: '800',
+  },
+  manualHint: {
+    color: '#94A3B8',
+    fontSize: 11.5,
   },
   manualRow: {
     flexDirection: 'row',
-    gap: 6,
     alignItems: 'center',
+    gap: 6,
   },
   dateInput: {
     flex: 1,
-    backgroundColor: '#1B2036',
+    minWidth: 0,
+    backgroundColor: '#191E31',
+    borderWidth: 1,
+    borderColor: '#313958',
+    borderRadius: 9,
+    paddingHorizontal: 8,
+    paddingVertical: 10,
     color: '#F8FAFC',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    fontSize: 13.5,
+    fontSize: 14,
     fontWeight: '700',
     textAlign: 'center',
-    borderWidth: 1,
-    borderColor: '#2F3758',
   },
   genderBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 8,
-    backgroundColor: '#1B2036',
+    backgroundColor: '#191E31',
     borderWidth: 1,
-    borderColor: '#2F3758',
+    borderColor: '#313958',
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   genderBtnActive: {
+    backgroundColor: '#2A2210',
     borderColor: '#D4AF37',
-    backgroundColor: '#2B2212',
   },
   genderBtnText: {
     color: '#F8FAFC',
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: '800',
   },
   errText: {
-    color: '#FDA4AF',
+    color: '#FB7185',
     fontSize: 12,
+    fontWeight: '700',
+  },
+  runBtn: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 14,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  runBtnText: {
+    color: '#090A10',
+    fontSize: 15,
+    fontWeight: '900',
+  },
+  analyzingStage: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 16,
+    paddingHorizontal: 20,
+    paddingBottom: 32,
+  },
+  auraRing: {
+    width: 152,
+    height: 152,
+    borderRadius: 76,
+    borderWidth: 2.5,
+    borderColor: '#D4AF37',
+    padding: 5,
+    backgroundColor: 'rgba(212, 175, 55, 0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  analyzingPortrait: {
+    width: 138,
+    height: 138,
+    borderRadius: 69,
+  },
+  matchupPill: {
+    backgroundColor: '#1A1F33',
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+  },
+  matchupText: {
+    color: '#F3CF7A',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  analyzingTitle: {
+    color: '#F8FAFC',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  analyzingStepText: {
+    color: '#CBD5E1',
+    fontSize: 13.5,
+    textAlign: 'center',
+    lineHeight: 20,
+  },
+  verdictSpeechCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 11,
+    backgroundColor: '#191426',
+    borderRadius: 14,
+    padding: 13,
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+  },
+  verdictTopRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  verdictQuote: {
+    color: '#F8FAFC',
+    fontSize: 13.5,
+    fontWeight: '700',
+    lineHeight: 20,
+  },
+  voiceBtn: {
+    backgroundColor: '#242B47',
+    borderWidth: 1,
+    borderColor: '#3E4870',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  voiceBtnActive: {
+    backgroundColor: '#3B1926',
+    borderColor: '#E11D48',
+  },
+  voiceBtnText: {
+    color: '#E2E8F0',
+    fontSize: 11,
+    fontWeight: '700',
   },
   scoreHero: {
     width: '100%',
@@ -448,8 +1005,13 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     padding: 14,
     borderWidth: 1,
-    borderColor: '#D4AF37',
-    gap: 6,
+    borderColor: '#343D5E',
+    gap: 8,
+  },
+  peopleMetaLine: {
+    color: '#94A3B8',
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   pairRow: {
     flexDirection: 'row',
@@ -457,30 +1019,37 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  pairBadge: {
-    flex: 1,
-    color: '#F3CF7A',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  scorePill: {
-    backgroundColor: '#D4AF37',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  scorePillText: {
-    color: '#090A10',
-    fontSize: 13,
-    fontWeight: '900',
-  },
   gradeTitle: {
+    flex: 1,
     color: '#F8FAFC',
     fontSize: 16,
     fontWeight: '900',
   },
+  scorePill: {
+    backgroundColor: '#D4AF37',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  scorePillText: {
+    color: '#090A10',
+    fontSize: 14,
+    fontWeight: '900',
+  },
+  gaugeTrack: {
+    width: '100%',
+    height: 9,
+    borderRadius: 999,
+    backgroundColor: '#232942',
+    overflow: 'hidden',
+  },
+  gaugeFill: {
+    height: '100%',
+    borderRadius: 999,
+    backgroundColor: '#D4AF37',
+  },
   summaryLine: {
-    color: '#CBD5E1',
+    color: '#E2E8F0',
     fontSize: 13.5,
     lineHeight: 20,
   },
@@ -489,19 +1058,33 @@ const styles = StyleSheet.create({
     minWidth: 0,
     backgroundColor: '#121524',
     borderRadius: 12,
-    padding: 13,
+    padding: 12,
     borderWidth: 1,
-    borderColor: '#252A40',
+    borderColor: '#252B42',
     gap: 5,
   },
   secLabel: {
     color: '#F3CF7A',
-    fontSize: 13,
+    fontSize: 12.5,
     fontWeight: '800',
   },
   secBody: {
     color: '#E2E8F0',
     fontSize: 13.5,
-    lineHeight: 20,
+    lineHeight: 20.5,
+  },
+  retryBtn: {
+    backgroundColor: '#1C2238',
+    borderWidth: 1,
+    borderColor: '#D4AF37',
+    borderRadius: 12,
+    paddingVertical: 13,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  retryBtnText: {
+    color: '#F3CF7A',
+    fontSize: 14,
+    fontWeight: '800',
   },
 });
