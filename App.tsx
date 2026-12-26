@@ -426,7 +426,7 @@ export default function App() {
     setQuickChips(pConf.copy.followupChips);
     void upsertRecentSajuSlot(computed, undefined, pid).then(setRecentSlots);
 
-    const preview = buildInstantRoastPreview(computed);
+    const preview = buildInstantRoastPreview(computed, pid);
     const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
     const pillarsLine = `${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
       computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
@@ -1128,9 +1128,11 @@ export default function App() {
 
               {showInlineAlarmPrompt && packet && (
                 <View style={styles.alarmAskCard}>
-                  <Text style={styles.alarmAskSpeaker}>박수무당 현묵(玄墨)</Text>
+                  <Text style={[styles.alarmAskSpeaker, { color: activePersona.theme.primary }]}>
+                    {activePersona.displayName}
+                  </Text>
                   <Text style={styles.alarmAskText}>
-                    “매일 네 사주와 오늘의 일진을 맞춰 오늘의 운세를 짚어 주마. 오늘의 운세는 몇 시 몇 분에 받길 원하느냐?”
+                    “{activePersona.copy.alarmPromptLine}”
                   </Text>
                   <View style={styles.alarmAskRow}>
                     {[
@@ -1211,7 +1213,7 @@ export default function App() {
                       ? '현묵에게 궁금한 걸 물어보세요'
                       : chatTurnsSinceAd === ADMOB_CONFIG.CHAT_AD_INTERVAL - 1
                         ? '💬 다음 질문 시 짧은 복채 광고 후 무료 상담 5회가 연장됩니다'
-                        : `현묵에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`
+                        : `${activePersona.shortName}에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`
                     : '🎙️ 마이크를 누르거나 생년월일·시간·지역·성별을 말해 보세요'
                 }
                 disabled={isChatReplying}

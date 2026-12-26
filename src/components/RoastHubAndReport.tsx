@@ -45,7 +45,7 @@ export const RoastHubAndReport: React.FC<Props> = ({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [activeSectionId, setActiveSectionId] = useState<string>('ALL');
 
-  const preview = buildInstantRoastPreview(packet);
+  const preview = buildInstantRoastPreview(packet, personaId);
   const parsed = parseRoastReport(roastMarkdown, personaId);
 
   const showToast = (msg: string) => {
@@ -98,8 +98,14 @@ export const RoastHubAndReport: React.FC<Props> = ({
           {preview.behaviorPattern}
         </Text>
 
-        <View style={styles.spicyBox}>
-          <Text style={styles.spicyLabel}>🔥 핵심 한 줄 팩폭</Text>
+        <View style={[styles.spicyBox, { borderLeftColor: persona.theme.accent }]}>
+          <Text style={[styles.spicyLabel, { color: persona.theme.accent }]}>
+            {persona.id === 'seonnyeo'
+              ? '🌙 담월선녀의 다정한 한 줄'
+              : persona.id === 'dongja'
+                ? '☀️ 일랑동자의 극진한 찬사'
+                : '🔥 핵심 한 줄 팩폭'}
+          </Text>
           <Text style={[styles.spicyQuote, largeText && { fontSize: 16, lineHeight: 24 }]}>
             {`“${preview.spicyOneLiner}”`}
           </Text>
@@ -165,7 +171,7 @@ export const RoastHubAndReport: React.FC<Props> = ({
         <View style={styles.reportWrapper}>
           <View style={styles.reportTopHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.reportMainTitle}>📜 현묵 도사의 상세 사주 감정서</Text>
+              <Text style={styles.reportMainTitle}>📜 {persona.copy.reportTitle}</Text>
               {isAnalyzing && (
                 <Text style={styles.streamingLiveBadge}>
                   ✍️ 실시간으로 감정서를 써 내려가는 중입니다...
