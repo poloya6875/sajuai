@@ -486,7 +486,11 @@ export default function App() {
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : '만세력 계산 오류';
       sayAsHyunmuk(
-        `에구, 이 사람아! 역법 달력이 맞질 않는구나. ${errMsg} 다시 똑바로 고해 봐라.`,
+        activePersonaId === 'seonnyeo'
+          ? `어머, 달력 날짜가 조금 어긋났네요. (${errMsg}) 다시 한 번만 확인해서 알려주시겠어요?`
+          : activePersonaId === 'dongja'
+            ? `어? 달력 날짜가 이상해! (${errMsg}) 다시 정확하게 말해 줘~`
+            : `에구, 이 사람아! 역법 달력이 맞질 않는구나. ${errMsg} 다시 똑바로 고해 봐라.`,
         'sigh',
         { clipId: 'ask_date', speakNow: true }
       );
@@ -522,22 +526,22 @@ export default function App() {
     setRoastMarkdown('');
     setAiError(null);
     setMood('idle');
-    setQuickChips(STARTER_CHIPS);
-    const resetLine =
-      '좋다, 신당 판을 새로 깔았다. 새로 점지해 볼 사람의 생년월일시와 태어난 고을, 남녀 구분을 숨김없이 고해 봐라!';
+    setQuickChips(activePersona.copy.starterChips);
+    const resetLine = activePersona.copy.resetLine;
     const resetId = `reset-${Date.now()}`;
     setMessages([
       {
         id: resetId,
         sender: 'hyunmuk',
+        personaId: activePersonaId,
         text: resetLine,
         clipId: 'reset',
         mood: 'idle',
       },
     ]);
     setSpotlightLine(`“${resetLine}”`);
-    if (voiceEnabled) {
-      triggerVoiceForMessage(resetId, resetLine, 'reset');
+    if (voiceEnabled && activePersonaId === 'hyunmuk') {
+      triggerVoiceForMessage(resetId, resetLine, 'reset', activePersonaId);
     }
   };
 
@@ -565,7 +569,7 @@ export default function App() {
       const merged = mergeNaturalInputIntoDraft(draft, userText);
       setDraft(merged);
 
-      const step = evaluateNextInterviewStep(merged);
+      const step = evaluateNextInterviewStep(merged, activePersonaId);
       if (step.missingKey !== 'ready') {
         setQuickChips(step.quickChips);
         sayAsHyunmuk(step.hyunmukLine, step.mood, {
@@ -604,8 +608,9 @@ export default function App() {
       {
         id: replyMsgId,
         sender: 'hyunmuk',
+        personaId: activePersonaId,
         text: triggerChatAd
-          ? '🔮 추가 문답 복채 광고 후 현묵 도사의 공수 답변이 즉시 공개됩니다...'
+          ? `🔮 짧은 광고 후 ${activePersona.displayName}의 답변이 즉시 공개됩니다...`
           : '...',
         mood: 'analyzing',
       },
@@ -1210,7 +1215,7 @@ export default function App() {
                 placeholder={
                   packet
                     ? isAdFree
-                      ? '현묵에게 궁금한 걸 물어보세요'
+                      ? `${activePersona.shortName}에게 궁금한 걸 물어보세요`
                       : chatTurnsSinceAd === ADMOB_CONFIG.CHAT_AD_INTERVAL - 1
                         ? '💬 다음 질문 시 짧은 복채 광고 후 무료 상담 5회가 연장됩니다'
                         : `${activePersona.shortName}에게 물어보세요 (무료 문답 ${ADMOB_CONFIG.CHAT_AD_INTERVAL - chatTurnsSinceAd}회 후 광고)`

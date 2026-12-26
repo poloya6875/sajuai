@@ -22,7 +22,7 @@ import {
   WebSpeechSession,
 } from '../services/voiceService';
 
-const LISTENING_HINT = '🎙️ 현묵 도사가 듣고 있습니다... 지금 말씀해 보세요!';
+const LISTENING_HINT = '🎙️ 듣고 있습니다... 지금 말씀해 보세요!';
 
 interface Props {
   quickChips: string[];

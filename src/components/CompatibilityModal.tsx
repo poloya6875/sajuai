@@ -721,7 +721,7 @@ export const CompatibilityModal: React.FC<Props> = ({
                 </View>
 
                 <View style={styles.sectionCard}>
-                  <Text style={styles.secLabel}>주의할 점 · 현묵의 처방</Text>
+                  <Text style={styles.secLabel}>주의할 점 · {persona.shortName}의 조언</Text>
                   <Text style={styles.secBody}>
                     {resultBundle.compat.conflictWarningText}{' '}
                     {resultBundle.compat.adviceText.replace(/\*\*/g, '')}

@@ -127,8 +127,8 @@ const AdStageContent: React.FC<{
             <Text style={styles.sponsorLabel}>PRESENTED BY 지름신 스튜디오 · COMMUTE STUDIO</Text>
             <Text style={styles.sponsorHeadline}>
               {isChatInterval
-                ? '일월성신 : 현묵(玄墨) — 광고 후 무료 추가 상담 5회가 이어집니다'
-                : '일월성신 : 현묵(玄墨) — 광고 후 전체 점괘가 무료로 공개됩니다'}
+                ? '일월성신 삼신당 — 광고 후 무료 추가 상담 5회가 이어집니다'
+                : '일월성신 삼신당 — 광고 후 전체 사주 풀이가 무료로 공개됩니다'}
             </Text>
           </View>
         </View>
@@ -141,7 +141,7 @@ const AdStageContent: React.FC<{
           <Text style={styles.bottomStatusText}>
             {isAiReadyInBackground
               ? isChatInterval
-                ? '✨ 현묵 도사의 공수 답변이 완료되었습니다! 곧바로 공개됩니다.'
+                ? '✨ 답변 준비가 완료되었습니다! 곧바로 공개됩니다.'
                 : '✨ 8단계 사주 감정서 작성이 완료되었습니다! 곧바로 공개됩니다.'
               : isChatInterval
                 ? '🔥 영상을 보시는 동안 뒤에서 질문에 대한 명리학 공수를 풀고 있습니다...'

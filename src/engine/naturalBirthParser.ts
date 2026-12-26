@@ -1,4 +1,6 @@
 import { BirthInput, CalendarType, Gender } from './sajuEngine';
+import { PersonaId } from '../personas/personaTypes';
+import { getDongjaCallerLabel } from '../personas/personaRegistry';
 
 export interface DraftBirthState {
   name?: string;
@@ -308,14 +310,23 @@ export function mergeNaturalInputIntoDraft(
 /**
  * 현재까지 모인 DraftBirthState를 점검해 빠진 항목이 있으면 현묵 도사 캐릭터 대사 + 원터치 선택칩 반환
  */
-export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionStep {
+export function evaluateNextInterviewStep(
+  draft: DraftBirthState,
+  personaId: PersonaId = 'hyunmuk'
+): NextQuestionStep {
+  const caller = getDongjaCallerLabel(draft.year, draft.gender);
+
   if (!draft.year || !draft.month || !draft.day) {
     return {
       missingKey: 'birthDate',
       voiceClipKey: 'ask_date',
       mood: 'sigh',
       hyunmukLine:
-        '에구, 이 사람아. 태어난 해와 달, 날도 안 일러주고 무슨 천기를 보겠다는 게냐! 몇 년 몇 월 며칠에 세상에 나왔는지부터 똑바로 고하거라.',
+        personaId === 'seonnyeo'
+          ? '먼저 태어나신 해와 달, 날을 편하게 들려주시겠어요? 생년월일을 알아야 사주 여덟 글자를 조용히 펼쳐 볼 수 있어요.'
+          : personaId === 'dongja'
+            ? '에이~ 몇 년 몇 월 며칠에 태어났는지 아직 안 알려줬잖아! 생일부터 얼른 말해 줘~ 그래야 일랑이가 방울 흔들어서 봐주지!'
+            : '에구, 이 사람아. 태어난 해와 달, 날도 안 일러주고 무슨 천기를 보겠다는 게냐! 몇 년 몇 월 며칠에 세상에 나왔는지부터 똑바로 고하거라.',
       quickChips: [
         '95년 5월 15일 양력',
         '88년 8월 12일 양력',
@@ -330,7 +341,11 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
       voiceClipKey: 'ask_calendar',
       mood: 'sigh',
       hyunmukLine:
-        '잠깐 멈추거라. 방금 고한 그 생일이 양력이더냐, 음력이더냐? 윤달인지 평달인지까지 분명히 일러야 절기가 어긋나지 않는 법이다.',
+        personaId === 'seonnyeo'
+          ? '방금 알려주신 생일이 양력인지, 음력(평달·윤달)인지 살짝만 확인해 주시겠어요? 그래야 절기가 어긋나지 않아요.'
+          : personaId === 'dongja'
+            ? `잠깐만! ${caller}, 방금 말한 생일이 양력이야, 음력이야? 윤달인지 평달인지까지 알려줘야 일랑이가 틀리지 않고 딱 맞춰주지롱!`
+            : '잠깐 멈추거라. 방금 고한 그 생일이 양력이더냐, 음력이더냐? 윤달인지 평달인지까지 분명히 일러야 절기가 어긋나지 않는 법이다.',
       quickChips: ['양력이야', '음력 평달이야', '음력 윤달이야'],
     };
   }
@@ -341,7 +356,11 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
       voiceClipKey: 'ask_time',
       mood: 'idle',
       hyunmukLine:
-        '태어난 시(時)를 빼먹었구나. 몇 시 몇 분에 첫울음을 터뜨렸느냐? 시주 기둥을 세워야 네 말년 복록과 숨겨둔 속내까지 다 발라낸다. 정 모르면 모른다고 고하거라.',
+        personaId === 'seonnyeo'
+          ? '태어나신 시각도 알고 계신가요? 몇 시 몇 분쯤인지 들려주시면 말년 흐름까지 더 세심히 살펴드릴 수 있어요. 모르시면 모른다고 하셔도 괜찮아요.'
+          : personaId === 'dongja'
+            ? `어? ${caller}, 몇 시에 태어났는지도 알려줘! 태어난 시간까지 알면 일랑이가 숨겨진 복까지 다 찾아줄 수 있거든~ 모르면 모른다고 해도 돼!`
+            : '태어난 시(時)를 빼먹었구나. 몇 시 몇 분에 첫울음을 터뜨렸느냐? 시주 기둥을 세워야 네 말년 복록과 숨겨둔 속내까지 다 발라낸다. 정 모르면 모른다고 고하거라.',
       quickChips: ['오전 9시 30분', '오후 2시 30분', '밤 11시 20분', '태어난 시간은 몰라'],
     };
   }
@@ -352,7 +371,11 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
       voiceClipKey: 'ask_gender_city',
       mood: 'sigh',
       hyunmukLine:
-        '거의 다 짚었다. 대운이 순으로 흐르는지 역으로 치는지 보려면 사내인지 여인인지 알아야 하고, 태어난 고을을 알아야 진짜 태양시를 잡는다. 어서 마저 일러라.',
+        personaId === 'seonnyeo'
+          ? '거의 다 되었어요. 대운의 흐름과 태어난 곳의 태양시를 정확히 맞추려면 성별과 태어나신 지역을 알려주셔야 해요.'
+          : personaId === 'dongja'
+            ? '히히, 거의 다 왔다! 남자인지 여자인지랑 어느 동네에서 태어났는지만 마저 알려줘~ 그러면 바로 봐줄게!'
+            : '거의 다 짚었다. 대운이 순으로 흐르는지 역으로 치는지 보려면 사내인지 여인인지 알아야 하고, 태어난 고을을 알아야 진짜 태양시를 잡는다. 어서 마저 일러라.',
       quickChips: ['서울 남자', '서울 여자', '경기 남자', '경기 여자', '부산 남자', '부산 여자'],
     };
   }
@@ -362,8 +385,13 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
       missingKey: 'gender',
       voiceClipKey: 'ask_gender',
       mood: 'idle',
-      hyunmukLine: '대운의 순역부터 갈라야 하니, 네가 사내인지 여인인지 마저 고하거라.',
-      quickChips: ['사내(남자)', '여인(여자)'],
+      hyunmukLine:
+        personaId === 'seonnyeo'
+          ? '대운이 흐르는 방향을 살피기 위해 남성이신지 여성이신지 알려주시겠어요?'
+          : personaId === 'dongja'
+            ? '남자인지 여자인지 알려줘야 오빠·언니인지 삼촌·이모인지 딱 맞춰서 불러주지롱! 말해 줘~'
+            : '대운의 순역부터 갈라야 하니, 네가 사내인지 여인인지 마저 고하거라.',
+      quickChips: ['남자', '여자'],
     };
   }
 
@@ -373,7 +401,11 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
       voiceClipKey: 'ask_city',
       mood: 'idle',
       hyunmukLine:
-        '어느 고을에서 태어났느냐? 서울과 부산만 해도 해 뜨는 시각이 다르니 태어난 지역을 똑바로 일러라.',
+        personaId === 'seonnyeo'
+          ? '어느 지역에서 태어나셨나요? 지역마다 해 뜨는 시각이 조금씩 달라서 태어나신 곳을 알려주시면 더 정확해요.'
+          : personaId === 'dongja'
+            ? `${caller}, 어느 동네에서 태어났어? 서울이랑 부산은 해 뜨는 시간이 다르거든~ 태어난 곳만 콕 찍어줘!`
+            : '어느 고을에서 태어났느냐? 서울과 부산만 해도 해 뜨는 시각이 다르니 태어난 지역을 똑바로 일러라.',
       quickChips: ['서울', '경기', '인천', '부산', '대구', '대전', '광주', '제주'],
     };
   }
@@ -382,7 +414,11 @@ export function evaluateNextInterviewStep(draft: DraftBirthState): NextQuestionS
     missingKey: 'ready',
     mood: 'analyzing',
     hyunmukLine:
-      '허어… 사주 여덟 글자가 눈앞에 쫙 펼쳐지는구나. 합죽선 접고 네 지장간 밑바닥까지 낱낱이 발라낼 터이니 귀 똑바로 열고 들어라!',
+      personaId === 'seonnyeo'
+        ? '고맙습니다. 이제 당신의 사주 여덟 글자가 달빛 아래 고요히 펼쳐지고 있어요. 천천히 마음을 모아 살펴드릴게요.'
+        : personaId === 'dongja'
+          ? `우와~ 다 모았다! ${caller}, 일랑이가 황금 방울 딸랑딸랑 흔들어서 사주 다 들여다볼게! 잠깐만 기다려~`
+          : '허어… 사주 여덟 글자가 눈앞에 쫙 펼쳐지는구나. 합죽선 접고 네 지장간 밑바닥까지 낱낱이 발라낼 터이니 귀 똑바로 열고 들어라!',
     quickChips: [],
   };
 }
