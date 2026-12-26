@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { createAudioPlayer, AudioPlayer, AudioSource } from 'expo-audio';
 import * as Speech from 'expo-speech';
+import { PersonaId } from '../personas/personaTypes';
 
 export type ShamanVoiceClipId =
   | 'opening'
@@ -62,6 +63,90 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   react_0: require('../../assets/voices/react_0.wav'),
   react_1: require('../../assets/voices/topic_weakness.wav'),
   react_2: require('../../assets/voices/topic_daeun.wav'),
+};
+
+const SEONNYEO_OPENING = require('../../assets/voices/seonnyeo/opening.m4a');
+const SEONNYEO_ASK_DATE = require('../../assets/voices/seonnyeo/ask_date.m4a');
+const SEONNYEO_ASK_CAL = require('../../assets/voices/seonnyeo/ask_calendar.m4a');
+const SEONNYEO_ASK_TIME = require('../../assets/voices/seonnyeo/ask_time.m4a');
+const SEONNYEO_ASK_GC = require('../../assets/voices/seonnyeo/ask_gender_city.m4a');
+const SEONNYEO_RESET = require('../../assets/voices/seonnyeo/reset.m4a');
+const SEONNYEO_STEM = require('../../assets/voices/seonnyeo/stem_common.m4a');
+const SEONNYEO_LOVE = require('../../assets/voices/seonnyeo/topic_love.m4a');
+const SEONNYEO_WEALTH = require('../../assets/voices/seonnyeo/topic_wealth.m4a');
+const SEONNYEO_DAEUN = require('../../assets/voices/seonnyeo/topic_daeun.m4a');
+const SEONNYEO_DAILY = require('../../assets/voices/seonnyeo/daily_fortune.m4a');
+const SEONNYEO_ALARM = require('../../assets/voices/seonnyeo/alarm_confirm.m4a');
+
+const SEONNYEO_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
+  opening: SEONNYEO_OPENING,
+  ask_date: SEONNYEO_ASK_DATE,
+  ask_calendar: SEONNYEO_ASK_CAL,
+  ask_time: SEONNYEO_ASK_TIME,
+  ask_gender_city: SEONNYEO_ASK_GC,
+  ask_gender: SEONNYEO_ASK_GC,
+  ask_city: SEONNYEO_ASK_GC,
+  reset: SEONNYEO_RESET,
+  stem_0: SEONNYEO_STEM,
+  stem_1: SEONNYEO_STEM,
+  stem_2: SEONNYEO_STEM,
+  stem_3: SEONNYEO_STEM,
+  stem_4: SEONNYEO_STEM,
+  stem_5: SEONNYEO_STEM,
+  stem_6: SEONNYEO_STEM,
+  stem_7: SEONNYEO_STEM,
+  stem_8: SEONNYEO_STEM,
+  stem_9: SEONNYEO_STEM,
+  topic_weakness: SEONNYEO_DAEUN,
+  topic_love: SEONNYEO_LOVE,
+  topic_wealth: SEONNYEO_WEALTH,
+  topic_daeun: SEONNYEO_DAEUN,
+  topic_health: SEONNYEO_DAEUN,
+  daily_fortune: SEONNYEO_DAILY,
+  alarm_confirm: SEONNYEO_ALARM,
+  react_0: SEONNYEO_DAEUN,
+  react_1: SEONNYEO_LOVE,
+  react_2: SEONNYEO_WEALTH,
+};
+
+const DONGJA_OPENING = require('../../assets/voices/dongja/opening.m4a');
+const DONGJA_ASK_TIME = require('../../assets/voices/dongja/ask_time.m4a');
+
+const DONGJA_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
+  opening: DONGJA_OPENING,
+  ask_date: DONGJA_OPENING,
+  ask_calendar: DONGJA_OPENING,
+  ask_time: DONGJA_ASK_TIME,
+  ask_gender_city: DONGJA_OPENING,
+  ask_gender: DONGJA_OPENING,
+  ask_city: DONGJA_OPENING,
+  reset: DONGJA_OPENING,
+  stem_0: DONGJA_OPENING,
+  stem_1: DONGJA_OPENING,
+  stem_2: DONGJA_OPENING,
+  stem_3: DONGJA_OPENING,
+  stem_4: DONGJA_OPENING,
+  stem_5: DONGJA_OPENING,
+  stem_6: DONGJA_OPENING,
+  stem_7: DONGJA_OPENING,
+  stem_8: DONGJA_OPENING,
+  stem_9: DONGJA_OPENING,
+  topic_weakness: DONGJA_OPENING,
+  topic_love: DONGJA_OPENING,
+  topic_wealth: DONGJA_OPENING,
+  topic_daeun: DONGJA_OPENING,
+  topic_health: DONGJA_OPENING,
+  daily_fortune: DONGJA_OPENING,
+  alarm_confirm: DONGJA_OPENING,
+  react_0: DONGJA_OPENING,
+  react_1: DONGJA_OPENING,
+  react_2: DONGJA_OPENING,
+};
+
+const VOICE_CLIPS_BY_PERSONA: Record<PersonaId, Record<ShamanVoiceClipId, AudioSource>> = {
+  hyunmuk: BUNDLED_VOICE_CLIPS,
+  seonnyeo: SEONNYEO_VOICE_CLIPS,
+  dongja: DONGJA_VOICE_CLIPS,
 };
 
 const allActivePlayers = new Set<AudioPlayer>();
@@ -234,6 +319,7 @@ export async function speakHyunmukLine(
   text: string,
   options?: {
     clipId?: ShamanVoiceClipId;
+    personaId?: PersonaId;
     directGeminiKey?: string | null;
     onLoading?: () => void;
     onStart?: () => void;
@@ -244,12 +330,14 @@ export async function speakHyunmukLine(
   const mySeq = currentSpeechSeq;
   forceKillAllPlayers();
 
+  const personaId: PersonaId = options?.personaId ?? 'hyunmuk';
+  const bank = VOICE_CLIPS_BY_PERSONA[personaId] ?? BUNDLED_VOICE_CLIPS;
   const targetClipId: ShamanVoiceClipId =
-    options?.clipId && BUNDLED_VOICE_CLIPS[options.clipId]
+    options?.clipId && bank[options.clipId]
       ? options.clipId
       : pickFollowupShamanClip(text);
 
-  await playAudioSource(BUNDLED_VOICE_CLIPS[targetClipId], mySeq, {
+  await playAudioSource(bank[targetClipId], mySeq, {
     onStart: () => {
       if (mySeq === currentSpeechSeq) options?.onStart?.();
     },

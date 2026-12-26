@@ -131,6 +131,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
     setSpeaking(true);
     await speakHyunmukLine('오늘의 일진 운세', {
       clipId: 'daily_fortune',
+      personaId: persona.id,
       onDone: () => setSpeaking(false),
     });
   };
@@ -252,16 +253,16 @@ export const DailyFortuneModal: React.FC<Props> = ({
 
                   <Text style={styles.headline}>{report.headline}</Text>
 
-                  {persona.id === 'hyunmuk' && (
-                    <TouchableOpacity
-                      style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
-                      onPress={() => void handleToggleVoice()}
-                    >
-                      <Text style={styles.voiceBtnText}>
-                        {speaking ? '■ 현묵 육성 멈추기' : '▶ 현묵 도사 육성 듣기'}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
+                  <TouchableOpacity
+                    style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                    onPress={() => void handleToggleVoice()}
+                  >
+                    <Text style={styles.voiceBtnText}>
+                      {speaking
+                        ? `■ ${persona.shortName} 육성 멈추기`
+                        : `▶ ${persona.shortName} 육성 듣기`}
+                    </Text>
+                  </TouchableOpacity>
                 </View>
 
                 <View style={styles.sectionCard}>

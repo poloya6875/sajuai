@@ -263,14 +263,13 @@ export const CompatibilityModal: React.FC<Props> = ({
     setAnalyzeStep(0);
     setPhase('analyzing');
 
-    // 현묵 선택 시 실제 육성 재생 (담월·일랑 전용 음성은 Phase 2에서 탑재)
-    if (persona.id === 'hyunmuk') {
-      setSpeaking(true);
-      void speakHyunmukLine('연애 궁합', {
-        clipId: 'topic_love',
-        onDone: () => setSpeaking(false),
-      });
-    }
+    // 선택 캐릭터 전용 육성 재생
+    setSpeaking(true);
+    void speakHyunmukLine('연애 궁합', {
+      clipId: 'topic_love',
+      personaId: persona.id,
+      onDone: () => setSpeaking(false),
+    });
 
     const t1 = setTimeout(() => setAnalyzeStep(1), 520);
     const t2 = setTimeout(() => setAnalyzeStep(2), 1040);
@@ -310,6 +309,7 @@ export const CompatibilityModal: React.FC<Props> = ({
     setSpeaking(true);
     await speakHyunmukLine('연애 궁합', {
       clipId: 'topic_love',
+      personaId: persona.id,
       onDone: () => setSpeaking(false),
     });
   };
@@ -640,16 +640,14 @@ export const CompatibilityModal: React.FC<Props> = ({
                       <Text style={[styles.masterName, { color: persona.theme.primary }]}>
                         {persona.shortName}의 궁합 한마디
                       </Text>
-                      {persona.id === 'hyunmuk' && (
-                        <TouchableOpacity
-                          style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
-                          onPress={() => void handleToggleVoice()}
-                        >
-                          <Text style={styles.voiceBtnText}>
-                            {speaking ? '■ 멈추기' : '▶ 육성'}
-                          </Text>
-                        </TouchableOpacity>
-                      )}
+                      <TouchableOpacity
+                        style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                        onPress={() => void handleToggleVoice()}
+                      >
+                        <Text style={styles.voiceBtnText}>
+                          {speaking ? '■ 멈추기' : '▶ 육성'}
+                        </Text>
+                      </TouchableOpacity>
                     </View>
                     <Text style={styles.verdictQuote}>
                       “

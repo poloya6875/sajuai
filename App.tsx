@@ -320,12 +320,11 @@ export default function App() {
     personaOverride?: PersonaId
   ) => {
     const pid = personaOverride ?? activePersonaId;
-    // 담월선녀·일랑동자 전용 성우 클립은 Phase 2에서 탑재 (현묵 남성 목소리 혼입 방지)
-    if (pid !== 'hyunmuk') return;
     setActiveVoiceMsgId(msgId);
     setVoicePhase('playing');
     void speakHyunmukLine(text, {
       clipId,
+      personaId: pid,
       directGeminiKey: providerKeys.gemini || null,
       onStart: () => {
         setActiveVoiceMsgId(msgId);
@@ -540,7 +539,7 @@ export default function App() {
       },
     ]);
     setSpotlightLine(`“${resetLine}”`);
-    if (voiceEnabled && activePersonaId === 'hyunmuk') {
+    if (voiceEnabled) {
       triggerVoiceForMessage(resetId, resetLine, 'reset', activePersonaId);
     }
   };
@@ -772,7 +771,7 @@ export default function App() {
           },
         ]);
         setSpotlightLine(nextConf.copy.openingSpotlight);
-        if (voiceEnabled && nextId === 'hyunmuk') {
+        if (voiceEnabled) {
           triggerVoiceForMessage(openId, nextConf.copy.openingLine, 'opening', nextId);
         }
       }
@@ -801,7 +800,7 @@ export default function App() {
       },
     ]);
     setSpotlightLine(pConf.copy.openingSpotlight);
-    if (voiceEnabled && activePersonaId === 'hyunmuk') {
+    if (voiceEnabled) {
       triggerVoiceForMessage(openId, pConf.copy.openingLine, 'opening', activePersonaId);
     }
   };
@@ -1045,8 +1044,7 @@ export default function App() {
                                 >
                                   {msgPersona.displayName}
                                 </Text>
-                                {msgPersona.id === 'hyunmuk' &&
-                                  (() => {
+                                {(() => {
                                     const isThisActive =
                                       activeVoiceMsgId === msg.id && voicePhase !== 'idle';
                                     const isThisLoading =
@@ -1084,7 +1082,7 @@ export default function App() {
                                             ? '⏳ 목소리 조율 중… (취소)'
                                             : isThisPlaying
                                               ? '⏹ 육성 멈추기'
-                                              : '🔊 육성 공수 듣기'}
+                                              : '🔊 육성 듣기'}
                                         </Text>
                                       </TouchableOpacity>
                                     );
