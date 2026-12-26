@@ -339,10 +339,6 @@ export const RoastHubAndReport: React.FC<Props> = ({
                   </TouchableOpacity>
                 </View>
               )}
-
-              <TouchableOpacity style={styles.regenSimpleBtn} onPress={onRunInAppRoast}>
-                <Text style={styles.regenSimpleText}>🔄 다른 표현으로 점괘 다시 받기</Text>
-              </TouchableOpacity>
             </View>
           )}
         </View>
