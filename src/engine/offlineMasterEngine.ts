@@ -392,9 +392,122 @@ export function buildMasterFollowupReply(
   history: { role: 'user' | 'assistant'; text: string }[] = [],
   personaId: PersonaId = 'hyunmuk'
 ): string {
-  const reply = buildHyunmukFollowupCore(packet, question, history);
+  if (personaId === 'seonnyeo') {
+    return buildSeonnyeoFollowupReply(packet, question, history);
+  }
+  if (personaId === 'dongja') {
+    return buildDongjaFollowupReply(packet, question, history);
+  }
+  return buildHyunmukFollowupCore(packet, question, history);
+}
+
+function buildSeonnyeoFollowupReply(
+  packet: SajuAnalysisPacket,
+  question: string,
+  history: { role: 'user' | 'assistant'; text: string }[]
+): string {
+  const q = (question || '').trim();
+  const { pillars, structure, currentDaeun, seunList, interactions } = packet;
+  const yongsin = structure.eokbuCandidates.join('·');
+  const thisYear = seunList.find((s) => s.isThisYear) ?? seunList[1];
+  const curYearNum = thisYear?.year ?? new Date().getFullYear();
+  const relationsText =
+    [...interactions.stemRelations, ...interactions.branchRelations].slice(0, 2).join(', ') ||
+    '원국 내부 기운의 균형';
+
+  if (/연애|결혼|남자|여자|이성|배우자|궁합|이별|썸|사랑|애인|인간관계|사람/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `사람 인연과 연애 때문에 마음이 많이 쓰이셨겠어요.\n\n사주의 배우자궁인 **일지 ${pillars.day.branch.ko}(${pillars.day.branch.hanja} · ${pillars.day.branchTenGod})** 자리와 [${relationsText}] 흐름을 보면, 처음엔 상대에게 다 맞춰주려 애쓰시다가도 마음의 기준에서 어긋나면 혼자 조용히 상처받고 거리를 두는 편이시네요.\n\n올해 **${curYearNum}년(${thisYear?.ganjiKo ?? '세운'})**에는 외로움에 급히 잡은 인연보다, 당신의 용신 기운인 **${yongsin}**처럼 감정을 편안하게 받쳐주는 다정한 사람과 함께하실 때 마음이 오래 평안하실 거예요.`,
+        `사랑 앞에서는 누구보다 진심이 깊으신 분이에요.\n\n**${pillars.day.ganjiKo}일주(${structure.gyeokguk})**의 결을 보면 상대의 작은 표정 변화에도 마음을 많이 쓰다 보니 혼자 먼저 지쳐버리곤 하시네요. 서운한 마음을 속으로만 삭이지 마시고, 부드러운 한 문장으로 천천히 나누어 보셔요. 진심이 닿는 인연은 반드시 곁에 남습니다.`,
+      ],
+      history
+    );
+  }
+
+  if (/돈|재물|부자|이직|취업|사업|직장|승진|투자|주식|코인|연봉|금전/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `일과 재물 흐름이 궁금하셨군요. 차분히 살펴드릴게요.\n\n**${pillars.day.ganjiKo}일주 · ${structure.gyeokguk}** 원국에서는 남의 속도를 따라 무리하게 흔들리기보다, 당신의 용신인 **${yongsin}** 기운을 살려 내 전문성과 신뢰를 차곡차곡 쌓을 때 재물이 오래 머물러요.\n\n지금 지나시는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo} 대운` : '현재 대운'}**은 기반을 다질수록 빛이 나는 시기이니, 조급한 투자보다 확실한 실속부터 챙겨 보셔요.`,
+        `그동안 일과 돈 문제로 혼자 어깨가 무거우셨겠어요.\n\n올해 **${curYearNum}년(${thisYear?.ganjiKo ?? '세운'})** 흐름은 판을 무리하게 넓히기보다, 이미 손에 쥔 강점을 정교하게 다듬을 때 숨통이 트이는 기운이에요. **${yongsin}** 기운을 채우는 루틴을 지켜 나가시면 하반기로 갈수록 훨씬 안정될 거예요.`,
+      ],
+      history
+    );
+  }
+
+  if (/대운|전성기|언제|올해|내년|운세|세운|삼재|힘들|지쳐|위로|우울/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `요즘 마음이 많이 고단하셨겠어요. 잠시 숨을 고르고 들으셔요.\n\n지금 지나시는 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo}(${currentDaeun.stemTenGod}/${currentDaeun.branchTenGod}) 대운` : '현재 대운'}**은 겉으로 보기엔 더뎌 보여도 속으로 내공이 단단히 여무는 구간이에요.\n\n구름이 달을 영원히 가리지 못하듯, 당신의 용신인 **${yongsin}** 기운을 챙기며 체력과 마음부터 돌보시면 곧 따뜻한 바람이 불어올 거예요.`,
+        `지금 겪는 답답함은 당신이 부족해서가 아니라 계절이 바뀌는 길목에 서 계시기 때문이에요.\n\n**${pillars.day.ganjiKo}일주(${structure.strengthLabel})**는 본래 스스로 일어서는 힘이 있는 사주입니다. 올해 **${curYearNum}년**에는 남과 비교하지 마시고 나만의 속도로 걸어가셔요.`,
+      ],
+      history
+    );
+  }
+
+  const shortQ = q.slice(0, 32) + (q.length > 32 ? '…' : '');
+  return pickUnseenVariant(
+    [
+      `“${shortQ}” — 그 고민을 혼자 오래 품고 계셨네요.\n\n**${pillars.day.ganjiKo}일주(${structure.gyeokguk} · ${structure.strengthLabel})** 원국과 현재 **${currentDaeun ? `${currentDaeun.ganjiKo} 대운` : '운의 흐름'}**을 비추어 보면, 지금 억지로 서두르기보다 용신인 **${yongsin}** 기운에 맞춰 마음을 차분히 가다듬을 때 가장 좋은 선택이 보입니다.\n\n당신은 이미 충분히 잘 버텨 오셨어요. 오늘 하루는 스스로를 조금 더 다독여 주셔요.`,
+      `마음속에 담아둔 질문에 달빛 아래 조용히 답해 드릴게요.\n\n올해 **${curYearNum}년(${thisYear?.ganjiKo ?? '세운'})**은 작은 한 걸음을 꾸준히 이어갈수록 복이 쌓이는 흐름이에요. 너무 멀리까지 미리 걱정하지 마시고, 지금 당장 마음이 편안해지는 선택부터 해 보셔요.`,
+    ],
+    history
+  );
+}
+
+function buildDongjaFollowupReply(
+  packet: SajuAnalysisPacket,
+  question: string,
+  history: { role: 'user' | 'assistant'; text: string }[]
+): string {
+  const q = (question || '').trim();
+  const { pillars, structure, currentDaeun, seunList, interactions } = packet;
   const caller = getDongjaCallerLabel(packet.input.year, packet.input.gender);
-  return applyPersonaOfflineWrap(reply, personaId, false, caller);
+  const yongsin = structure.eokbuCandidates.join('·');
+  const thisYear = seunList.find((s) => s.isThisYear) ?? seunList[1];
+  const curYearNum = thisYear?.year ?? new Date().getFullYear();
+  const relationsText =
+    [...interactions.stemRelations, ...interactions.branchRelations].slice(0, 2).join(', ') ||
+    '원국 기운';
+
+  if (/연애|결혼|남자|여자|이성|배우자|궁합|이별|썸|사랑|애인|인간관계|사람/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `히히, ${caller}! 연애랑 사람 인연이 궁금했구나~ 일랑이가 방울 흔들어서 다 봤지롱!\n\n${caller} 배우자궁인 **일지 ${pillars.day.branch.ko}(${pillars.day.branchTenGod})**랑 [${relationsText}] 보니까, 처음엔 다 맞춰주다가도 속으로 삐지면 말 안 하고 휙 돌아서는 버릇 있네! 에이~ 들켰지?\n\n올해 **${curYearNum}년**엔 화려하게 말만 잘하는 사람 말고, **${yongsin}** 기운처럼 ${caller} 옆에서 든든하게 웃어주는 사람이 진짜 짝꿍이야!`,
+        `우와~ ${caller} 매력 엄청 넘치는데 혼자 눈치 보느라 손해 볼 때가 있네!\n\n**${pillars.day.ganjiKo}일주**는 솔직하게 웃으면서 말할 때 인기가 제일 많아져. 너무 재지 말고 마음 가는 사람한테 먼저 톡 던져 봐~`,
+      ],
+      history
+    );
+  }
+
+  if (/돈|재물|부자|이직|취업|사업|직장|승진|투자|주식|코인|연봉|금전/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `우와~ ${caller}, 돈복 궁금하구나! 일랑이가 족집게로 콕 찍어줄게!\n\n**${pillars.day.ganjiKo}일주 · ${structure.gyeokguk}**는 남 따라 급하게 투자하면 돈 새고, **${yongsin}** 기운 살려서 내 실력 쌓을 때 돈방석에 앉는 팔자야!\n\n지금 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo} 대운` : '대운'}**에서 차근차근 모아두면 나중에 알사탕 백 박스도 사줄 만큼 넉넉해질걸? 히히!`,
+        `에이~ ${caller}, 남들 돈 벌었다는 소리에 흔들리면 안 돼!\n\n올해 **${curYearNum}년**엔 새 판 벌이는 것보다 지금 하는 일에서 실속 쏙쏙 챙기는 게 훨씬 남는 장사야~`,
+      ],
+      history
+    );
+  }
+
+  if (/대운|전성기|언제|올해|내년|운세|세운|삼재|힘들|지쳐|위로|우울/.test(q)) {
+    return pickUnseenVariant(
+      [
+        `어? ${caller}, 요즘 좀 힘들었어? 일랑이가 복주머니에서 좋은 기운 꺼내줄게!\n\n지금 **${currentDaeun ? `${currentDaeun.startAge}~${currentDaeun.endAge}세 ${currentDaeun.ganjiKo} 대운` : '현재 대운'}**은 힘을 모으는 중이라 살짝 답답해도, **${yongsin}** 기운 챙기면서 버티면 금방 반짝반짝 풀려!\n\n너무 기죽지 마~ ${caller}는 원래 다시 씩씩하게 일어나는 대장 팔자거든!`,
+        `히히, ${caller}! 비 온 뒤에 무지개 뜨는 거 알지? 올해 **${curYearNum}년**에 잠깐 꼬인 건 더 좋은 거 오려고 자리 비우는 중이니까 걱정 뚝!`,
+      ],
+      history
+    );
+  }
+
+  const shortQ = q.slice(0, 32) + (q.length > 32 ? '…' : '');
+  return pickUnseenVariant(
+    [
+      `우와~ "${shortQ}" 궁금했구나! ${caller}, 일랑이가 방울 딸랑딸랑 흔들어서 봐줄게!\n\n**${pillars.day.ganjiKo}일주(${structure.gyeokguk})**랑 지금 **${currentDaeun ? `${currentDaeun.ganjiKo} 대운` : '운'}**을 보니까, 조급하게 서두르지 말고 **${yongsin}** 기운 쪽으로 차근차근 가면 딱 좋은 결과 나올 거야!\n\n히히, ${caller} 잘할 수 있으니까 기운 내~`,
+      `에이~ ${caller}, 사실 속으로 이미 답 알고 있지롱? 올해 **${curYearNum}년**엔 눈치 보지 말고 ${caller} 마음이 편한 쪽으로 딱 밀고 나가 봐! 일랑이가 응원할게~`,
+    ],
+    history
+  );
 }
 
 function buildHyunmukFollowupCore(
