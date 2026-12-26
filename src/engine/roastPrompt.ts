@@ -1,6 +1,6 @@
 import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
 import { PersonaId } from '../personas/personaTypes';
-import { getPersonaConfig } from '../personas/personaRegistry';
+import { getDongjaCallerLabel, getPersonaConfig } from '../personas/personaRegistry';
 
 function formatPillarLine(p: PillarDetail | null, fallbackLabel = '시주'): string {
   if (!p) {
@@ -99,41 +99,42 @@ ${intensityDirective}
       ? packet.discrepancyAudit.notes.map((n) => `• ${n}`).join('\n')
       : '• 표준시·경도보정 태양시·자시 학파 간 간지 변동 없음 (원국 100% 단일 확정)';
 
+  const dongjaCaller = getDongjaCallerLabel(input.year, input.gender);
   const section2Title =
     personaId === 'seonnyeo'
       ? '## ② 마음의 결 & 성격 치유'
       : personaId === 'dongja'
-        ? '## ② 어르신의 빛나는 기개 & 성격 찬사'
+        ? '## ② 일랑이가 본 성격 & 숨은 속마음'
         : '## ② 성격 팩트폭격';
   const section2Guide =
     personaId === 'seonnyeo'
       ? '*(각 항목마다 반드시 **[명리학적 근거] → [마음의 결 이해] → [🌙 담월의 다정한 한마디]** 순서로 따뜻하게 작성할 것)*'
       : personaId === 'dongja'
-        ? '*(각 항목마다 반드시 **[명리학적 근거] → [어르신의 대단한 매력] → [☀️ 일랑의 극진한 아부 한마디]** 순서로 유쾌하게 작성할 것)*'
+        ? `*(각 항목마다 반드시 **[명리학적 근거] → [일랑이가 본 실제 모습] → [☀️ 일랑이의 족집게 한마디]** 순서로, 손님을 "${dongjaCaller}"라고 부르며 5살 꼬마 동자 말투로 작성할 것)*`
         : '*(각 항목마다 반드시 **[명리학적 근거] → [예상되는 실제 행동] → [🔥 ROAST 한마디]** 순서로 작성할 것)*';
   const section6Title =
     personaId === 'seonnyeo'
       ? '## ⑥ 나를 지켜주는 마음 처방 TOP 5'
       : personaId === 'dongja'
-        ? '## ⑥ 어르신의 천하무적 복덩이 포인트 TOP 5'
+        ? '## ⑥ 일랑이의 족집게 귓속말 TOP 5'
         : '## ⑥ 가장 매운 HARD ROAST TOP 5';
   const section8Title =
     personaId === 'seonnyeo'
       ? '## ⑧ 최종 축원 & 선녀의 한 줄 위로'
       : personaId === 'dongja'
-        ? '## ⑧ 극진한 총평 & 일랑의 한마디'
+        ? '## ⑧ 일랑이의 총평 & 족집게 한마디'
         : '## ⑧ 최종 평가 & 한 줄 뼈 때리기';
   const finalQuoteFormat =
     personaId === 'seonnyeo'
       ? `> 🌙 선녀의 한 줄 축원: "..."`
       : personaId === 'dongja'
-        ? `> ☀️ 일랑의 극진한 한마디: "..."`
+        ? `> ☀️ 일랑이의 족집게 한마디: "..."`
         : `> 💥 최종 뼈 때리기: "..."`;
   const priorityCommand =
     personaId === 'seonnyeo'
       ? '최우선 명령: 절대로 상처 주는 독설이나 반말을 쓰지 마라. 정확한 원국 계산과 명리 논리 위에서, 단아하고 따뜻한 담월선녀의 존댓말("~이시네요", "~하셨겠어요", "~해 보셔요")로 마음을 어루만지고 위로하며 실질적인 길잡이를 정성껏 건네라.'
       : personaId === 'dongja'
-        ? '최우선 명령: 절대로 딱딱하거나 차갑게 말하지 마라. 사용자를 "어르신"이라 높이며 비굴할 만큼 정중하고 유쾌한 조선 선동 극존칭 아부 말투("~사옵니다!", "~하시옵소서!", "아이고 어르신!", "헤헤!")로 기분을 하늘 끝까지 띄워 올리되 명리 근거는 정확히 지켜라.'
+        ? `최우선 명령: 절대로 "어르신", "~사옵니다" 같은 사극 말투나 어른 존댓말을 쓰지 마라! 너는 5살 천진난만 한국 무속 애기동자다. 손님을 반드시 "${dongjaCaller}"라고 친근하게 부르며 해맑은 꼬마 동자 반말("히히", "우와~", "~지롱!", "~거든!", "일랑이가 다 봤어!")로 기분 좋게 풀어주되 족집게처럼 정곡을 콕 찔러라.`
         : '최우선 명령: 나를 기분 좋게 만들려고 하지 마라. 정확한 원국 계산과 해석 논리를 우선하고, 그 위에서 가능한 한 매섭고 날카롭게 평가하라. 비슷한 말을 반복해 분량을 늘리지 말고 밀도 높고 구체적으로 작성하라.';
 
   const userPrompt = `## 내 출생 정보 및 정밀 만세력 검증 데이터
@@ -305,7 +306,7 @@ export function parseRoastReport(
   // 한 줄 핵심 평 추출 (현묵·담월·일랑 모두 지원)
   let finalOneLiner: string | null = null;
   const oneLinerRegex =
-    /(?:최종\s*뼈\s*때리기|선녀의\s*한\s*줄\s*축원|일랑의\s*극진한\s*한마디|한\s*줄\s*(?:축원|한마디|요약))\s*[:：]\s*["“]?([^"\n”]+)["”]?/i;
+    /(?:최종\s*뼈\s*때리기|선녀의\s*한\s*줄\s*축원|일랑이의\s*족집게\s*한마디|일랑의\s*극진한\s*한마디|한\s*줄\s*(?:축원|한마디|요약))\s*[:：]\s*["“]?([^"\n”]+)["”]?/i;
   const match = cleaned.match(oneLinerRegex);
   if (match && match[1]) {
     finalOneLiner = match[1].trim();

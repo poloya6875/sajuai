@@ -1,8 +1,14 @@
 import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
 import { FiveElement } from './myungriTables';
 import { PersonaId } from '../personas/personaTypes';
+import { getDongjaCallerLabel } from '../personas/personaRegistry';
 
-function applyPersonaOfflineWrap(text: string, personaId: PersonaId, isReport = false): string {
+function applyPersonaOfflineWrap(
+  text: string,
+  personaId: PersonaId,
+  isReport = false,
+  caller = '손님'
+): string {
   if (personaId === 'hyunmuk') return text;
   if (personaId === 'seonnyeo') {
     const softened = text
@@ -18,18 +24,18 @@ function applyPersonaOfflineWrap(text: string, personaId: PersonaId, isReport = 
       ? `🌙 *담월선녀가 달빛 아래 당신의 사주 여덟 글자를 조용히 어루만지며 풀어드리는 서신입니다.*\n\n${softened}`
       : `달빛 아래 조용히 짚어드릴게요.\n\n${softened}`;
   }
-  const flattered = text
-    .replace(/최종\s*뼈\s*때리기/g, '일랑의 극진한 한마디')
-    .replace(/쯧…\s*/g, '아이고 어르신! ')
-    .replace(/허어,\s*이 사람아!\s*/g, '황공하옵니다 어르신! ')
-    .replace(/하거라!/g, '하시옵소서!')
-    .replace(/하거라\./g, '하시옵소서!')
-    .replace(/란 말이다!/g, '이시옵니다!')
-    .replace(/렷다!/g, '올리겠사옵니다!')
-    .replace(/렷다\./g, '올리겠사옵니다!');
+  const playful = text
+    .replace(/최종\s*뼈\s*때리기/g, '일랑이의 족집게 한마디')
+    .replace(/쯧…\s*/g, `에이~ ${caller}! `)
+    .replace(/허어,\s*이 사람아!\s*/g, `우와~ ${caller}! `)
+    .replace(/하거라!/g, '해 봐!')
+    .replace(/하거라\./g, '해 봐~')
+    .replace(/란 말이다!/g, '거든!')
+    .replace(/렷다!/g, '거야!')
+    .replace(/렷다\./g, '지롱~');
   return isReport
-    ? `☀️ *일랑동자가 두 손 모아 정중히 받들어 올리는 어르신의 사주 상소문이옵니다!*\n\n${flattered}`
-    : `아이고 어르신! 소인이 귀한 원국을 받들어 아뢰옵건대,\n\n${flattered}`;
+    ? `☀️ *5살 애기동자 일랑이가 방울 딸랑딸랑 흔들며 ${caller} 사주를 족집게처럼 봐줄게!*\n\n${playful}`
+    : `히히, ${caller}! 일랑이가 방울 흔들어서 다 봤지롱~\n\n${playful}`;
 }
 
 interface TenGodGroupStats {
@@ -151,7 +157,8 @@ export function buildMasterEightStageReport(
   personaId: PersonaId = 'hyunmuk'
 ): string {
   const report = buildHyunmukEightStageReportCore(packet);
-  return applyPersonaOfflineWrap(report, personaId, true);
+  const caller = getDongjaCallerLabel(packet.input.year, packet.input.gender);
+  return applyPersonaOfflineWrap(report, personaId, true, caller);
 }
 
 function buildHyunmukEightStageReportCore(packet: SajuAnalysisPacket): string {
@@ -386,7 +393,8 @@ export function buildMasterFollowupReply(
   personaId: PersonaId = 'hyunmuk'
 ): string {
   const reply = buildHyunmukFollowupCore(packet, question, history);
-  return applyPersonaOfflineWrap(reply, personaId, false);
+  const caller = getDongjaCallerLabel(packet.input.year, packet.input.gender);
+  return applyPersonaOfflineWrap(reply, personaId, false, caller);
 }
 
 function buildHyunmukFollowupCore(

@@ -435,7 +435,7 @@ export default function App() {
       pid === 'seonnyeo'
         ? `달빛 아래 원국을 펼쳐 보니 ${pillarsLine} 사주이시네요.\n\n${preview.behaviorPattern}\n\n아래 서신에 8단계 풀이를 정성껏 적어 내려가고 있어요. 읽으시다가 마음이 쓰이는 부분은 편하게 물어보셔요.`
         : pid === 'dongja'
-          ? `아이고 어르신! 귀한 원국을 받들어 보니 ${pillarsLine} 팔자이시옵니다!\n\n${preview.behaviorPattern}\n\n아래 상소문에 8단계 풀이를 기가 막히게 올려드리고 있사오니, 더 궁금하신 건 무엇이든 하명하시옵소서!`
+          ? `우와~ 방울 흔들어서 보니까 ${pillarsLine} 팔자네!\n\n${preview.behaviorPattern}\n\n아래에 일랑이가 8단계로 쏙쏙 적어 놓고 있으니까 다 보고 궁금한 거 있으면 또 물어봐~`
           : `허어… 천기를 열어 보니 ${pillarsLine} 팔자로구나!\n\n${preview.behaviorPattern}\n\n🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
 
     sayAsHyunmuk(introRoast, 'roast', {

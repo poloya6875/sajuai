@@ -8,7 +8,7 @@ import {
   buildMasterFollowupReply,
 } from '../engine/offlineMasterEngine';
 import { PersonaId } from '../personas/personaTypes';
-import { getPersonaConfig } from '../personas/personaRegistry';
+import { getDongjaCallerLabel, getPersonaConfig } from '../personas/personaRegistry';
 
 export type DirectProviderId = 'free' | 'gemini' | 'openai' | 'claude' | 'grok';
 
@@ -545,7 +545,11 @@ export async function generateHyunmukDialogueReply(params: {
 }): Promise<string> {
   const personaId: PersonaId = params.personaId ?? 'hyunmuk';
   const persona = getPersonaConfig(personaId);
-  const sys = persona.prompt.dialogueSystemPrompt;
+  const dongjaCaller = getDongjaCallerLabel(params.packet.input.year, params.packet.input.gender);
+  const sys =
+    personaId === 'dongja'
+      ? `${persona.prompt.dialogueSystemPrompt}\n[중요] 지금 손님의 나이와 성별에 맞는 호칭은 "${dongjaCaller}"이다. 반드시 "${dongjaCaller}"라고 친근하게 불러라.`
+      : persona.prompt.dialogueSystemPrompt;
 
   const recentHistory = params.history
     .slice(-6)

@@ -103,7 +103,7 @@ export const RoastHubAndReport: React.FC<Props> = ({
             {persona.id === 'seonnyeo'
               ? '🌙 담월선녀의 다정한 한 줄'
               : persona.id === 'dongja'
-                ? '☀️ 일랑동자의 극진한 찬사'
+                ? '☀️ 일랑이의 족집게 한 줄'
                 : '🔥 핵심 한 줄 팩폭'}
           </Text>
           <Text style={[styles.spicyQuote, largeText && { fontSize: 16, lineHeight: 24 }]}>
