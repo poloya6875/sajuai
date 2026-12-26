@@ -68,25 +68,21 @@ const BUNDLED_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
 const SEONNYEO_OPENING = require('../../assets/voices/seonnyeo/opening.m4a');
 const SEONNYEO_ASK_DATE = require('../../assets/voices/seonnyeo/ask_date.m4a');
 const SEONNYEO_ASK_CAL = require('../../assets/voices/seonnyeo/ask_calendar.m4a');
-const SEONNYEO_ASK_TIME = require('../../assets/voices/seonnyeo/ask_time.m4a');
-const SEONNYEO_ASK_GC = require('../../assets/voices/seonnyeo/ask_gender_city.m4a');
-const SEONNYEO_RESET = require('../../assets/voices/seonnyeo/reset.m4a');
 const SEONNYEO_STEM = require('../../assets/voices/seonnyeo/stem_common.m4a');
 const SEONNYEO_LOVE = require('../../assets/voices/seonnyeo/topic_love.m4a');
 const SEONNYEO_WEALTH = require('../../assets/voices/seonnyeo/topic_wealth.m4a');
 const SEONNYEO_DAEUN = require('../../assets/voices/seonnyeo/topic_daeun.m4a');
 const SEONNYEO_DAILY = require('../../assets/voices/seonnyeo/daily_fortune.m4a');
-const SEONNYEO_ALARM = require('../../assets/voices/seonnyeo/alarm_confirm.m4a');
 
 const SEONNYEO_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   opening: SEONNYEO_OPENING,
   ask_date: SEONNYEO_ASK_DATE,
   ask_calendar: SEONNYEO_ASK_CAL,
-  ask_time: SEONNYEO_ASK_TIME,
-  ask_gender_city: SEONNYEO_ASK_GC,
-  ask_gender: SEONNYEO_ASK_GC,
-  ask_city: SEONNYEO_ASK_GC,
-  reset: SEONNYEO_RESET,
+  ask_time: SEONNYEO_ASK_DATE,
+  ask_gender_city: SEONNYEO_ASK_DATE,
+  ask_gender: SEONNYEO_ASK_DATE,
+  ask_city: SEONNYEO_ASK_DATE,
+  reset: SEONNYEO_OPENING,
   stem_0: SEONNYEO_STEM,
   stem_1: SEONNYEO_STEM,
   stem_2: SEONNYEO_STEM,
@@ -103,44 +99,48 @@ const SEONNYEO_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   topic_daeun: SEONNYEO_DAEUN,
   topic_health: SEONNYEO_DAEUN,
   daily_fortune: SEONNYEO_DAILY,
-  alarm_confirm: SEONNYEO_ALARM,
+  alarm_confirm: SEONNYEO_DAILY,
   react_0: SEONNYEO_DAEUN,
   react_1: SEONNYEO_LOVE,
   react_2: SEONNYEO_WEALTH,
 };
 
 const DONGJA_OPENING = require('../../assets/voices/dongja/opening.m4a');
+const DONGJA_ASK_CAL = require('../../assets/voices/dongja/ask_calendar.m4a');
 const DONGJA_ASK_TIME = require('../../assets/voices/dongja/ask_time.m4a');
+const DONGJA_STEM = require('../../assets/voices/dongja/stem_common.m4a');
+const DONGJA_LOVE = require('../../assets/voices/dongja/topic_love.m4a');
+const DONGJA_DAEUN = require('../../assets/voices/dongja/topic_daeun.m4a');
 
 const DONGJA_VOICE_CLIPS: Record<ShamanVoiceClipId, AudioSource> = {
   opening: DONGJA_OPENING,
   ask_date: DONGJA_OPENING,
-  ask_calendar: DONGJA_OPENING,
+  ask_calendar: DONGJA_ASK_CAL,
   ask_time: DONGJA_ASK_TIME,
-  ask_gender_city: DONGJA_OPENING,
-  ask_gender: DONGJA_OPENING,
-  ask_city: DONGJA_OPENING,
+  ask_gender_city: DONGJA_ASK_TIME,
+  ask_gender: DONGJA_ASK_TIME,
+  ask_city: DONGJA_ASK_TIME,
   reset: DONGJA_OPENING,
-  stem_0: DONGJA_OPENING,
-  stem_1: DONGJA_OPENING,
-  stem_2: DONGJA_OPENING,
-  stem_3: DONGJA_OPENING,
-  stem_4: DONGJA_OPENING,
-  stem_5: DONGJA_OPENING,
-  stem_6: DONGJA_OPENING,
-  stem_7: DONGJA_OPENING,
-  stem_8: DONGJA_OPENING,
-  stem_9: DONGJA_OPENING,
-  topic_weakness: DONGJA_OPENING,
-  topic_love: DONGJA_OPENING,
-  topic_wealth: DONGJA_OPENING,
-  topic_daeun: DONGJA_OPENING,
-  topic_health: DONGJA_OPENING,
-  daily_fortune: DONGJA_OPENING,
+  stem_0: DONGJA_STEM,
+  stem_1: DONGJA_STEM,
+  stem_2: DONGJA_STEM,
+  stem_3: DONGJA_STEM,
+  stem_4: DONGJA_STEM,
+  stem_5: DONGJA_STEM,
+  stem_6: DONGJA_STEM,
+  stem_7: DONGJA_STEM,
+  stem_8: DONGJA_STEM,
+  stem_9: DONGJA_STEM,
+  topic_weakness: DONGJA_DAEUN,
+  topic_love: DONGJA_LOVE,
+  topic_wealth: DONGJA_DAEUN,
+  topic_daeun: DONGJA_DAEUN,
+  topic_health: DONGJA_DAEUN,
+  daily_fortune: DONGJA_DAEUN,
   alarm_confirm: DONGJA_OPENING,
-  react_0: DONGJA_OPENING,
-  react_1: DONGJA_OPENING,
-  react_2: DONGJA_OPENING,
+  react_0: DONGJA_DAEUN,
+  react_1: DONGJA_LOVE,
+  react_2: DONGJA_STEM,
 };
 
 const VOICE_CLIPS_BY_PERSONA: Record<PersonaId, Record<ShamanVoiceClipId, AudioSource>> = {
