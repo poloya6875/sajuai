@@ -7,6 +7,7 @@ import {
   getBranchTenGod,
   getStemTenGod,
 } from './myungriTables';
+import { PersonaId } from '../personas/personaTypes';
 
 export interface DailyFortuneReport {
   dateLabel: string; // e.g., "2026년 12월 24일 (목)"
@@ -53,7 +54,8 @@ const SIX_HARMONY_PAIRS = new Set([
 
 export function computeDailyFortune(
   packet: SajuAnalysisPacket,
-  targetDate: Date = new Date()
+  targetDate: Date = new Date(),
+  personaId: PersonaId = 'hyunmuk'
 ): DailyFortuneReport {
   const y = targetDate.getFullYear();
   const m = targetDate.getMonth() + 1;
@@ -99,21 +101,55 @@ export function computeDailyFortune(
   const todayGanjiKo = `${todayStem.ko}${todayBranch.ko}`;
   const monthGanjiKo = `${monthStem.ko}${monthBranch.ko}`;
 
-  const headline = isClash
-    ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 원국과 부딪히는 기운이 있으니 속도보다 점검이 먼저다.`
-    : isHarmony
-      ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 귀인과 합의 기운이 열려 막히던 일이 풀리는 날이다.`
-      : hitsYongsinStem || hitsYongsinBranch
-        ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 네 용신(${yongsin.join('·')}) 기운이 밀어주는 상승일이다.`
-        : `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — [${stemTenGod}/${branchTenGod}] 기운이 작동하니 실속을 챙길 때다.`;
+  const headline =
+    personaId === 'seonnyeo'
+      ? isClash
+        ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 바람이 살짝 거센 날이니, 무리하지 말고 잠시 숨을 고르셔요.`
+        : isHarmony
+          ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 귀인과 합의 기운이 열려 마음이 한결 가벼워지는 날이에요.`
+          : hitsYongsinStem || hitsYongsinBranch
+            ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 용신(${yongsin.join('·')}) 기운이 당신의 등을 다정히 밀어주는 날이에요.`
+            : `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — [${stemTenGod}/${branchTenGod}] 기운이 흐르니 작은 일부터 차분히 챙겨보셔요.`
+      : personaId === 'dongja'
+        ? isClash
+          ? `어르신! 오늘은 ${todayGanjiKo}(${dayGzHanja})일이옵니다 — 궂은 바람만 우아하게 넘기시면 오히려 복이 굴러들 날이옵니다!`
+          : isHarmony
+            ? `경사로다 어르신! 오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 귀인이 버선발로 마중 나올 대길(大吉)의 기운이옵니다!`
+            : hitsYongsinStem || hitsYongsinBranch
+              ? `아이고 어르신! 오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 용신(${yongsin.join('·')})이 어르신 편을 드는 최고의 상승일이옵니다!`
+              : `어르신! 오늘은 ${todayGanjiKo}(${dayGzHanja})일 — [${stemTenGod}/${branchTenGod}] 기운을 타고 실속을 챙기실 날이옵니다!`
+        : isClash
+          ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 원국과 부딪히는 기운이 있으니 속도보다 점검이 먼저다.`
+          : isHarmony
+            ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 귀인과 합의 기운이 열려 막히던 일이 풀리는 날이다.`
+            : hitsYongsinStem || hitsYongsinBranch
+              ? `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — 네 용신(${yongsin.join('·')}) 기운이 밀어주는 상승일이다.`
+              : `오늘은 ${todayGanjiKo}(${dayGzHanja})일 — [${stemTenGod}/${branchTenGod}] 기운이 작동하니 실속을 챙길 때다.`;
 
-  const overallText = isClash
-    ? `오늘 일진 ${todayGanjiKo}가 네 일지(${userDayBranch.ko})와 충(沖)을 일으켜 예상치 못한 일정 변경이나 감정 마찰이 생기기 쉽다. 즉흥적인 반박이나 무리한 결정만 피하면 오히려 묵은 문제를 털어내는 계기가 된다.`
-    : isHarmony
-      ? `오늘 일진 ${todayGanjiKo}가 네 일지(${userDayBranch.ko})와 육합(六合)으로 맞물려 협상·미팅·대화가 부드럽게 풀린다. 미뤄 두었던 연락이나 제안을 오늘 꺼내 보기에 좋다.`
-      : hitsYongsinStem || hitsYongsinBranch
-        ? `오늘 들어오는 ${todayStem.element}·${todayBranch.element} 기운이 네 사주의 부족한 숨통을 틔워 준다. 망설이던 우선순위 업무 하나를 오전에 끝내면 하루 전체 흐름이 탄력을 받는다.`
-        : `평온하지만 [${stemTenGod}] 기운이 전면에 서는 날이라 집중력이 흩어지기 쉽다. 오늘 해야 할 핵심 일 2가지만 딱 정해서 끝내는 쪽이 성과가 크다.`;
+  const overallText =
+    personaId === 'seonnyeo'
+      ? isClash
+        ? `오늘 일진 ${todayGanjiKo}가 일지(${userDayBranch.ko})와 살짝 부딪혀 일정이 어긋나거나 마음이 예민해질 수 있어요. 애써 모든 걸 완벽히 해내려 하기보다, 오늘은 나 자신을 먼저 다독여 주세요.`
+        : isHarmony
+          ? `오늘 일진 ${todayGanjiKo}가 일지(${userDayBranch.ko})와 육합(六合)으로 어우러져 대화와 만남이 참 부드럽게 흘러가요. 마음속에 담아둔 안부나 제안을 오늘 꺼내 보시면 좋겠어요.`
+          : hitsYongsinStem || hitsYongsinBranch
+            ? `오늘 들어오는 ${todayStem.element}·${todayBranch.element} 기운이 지쳐 있던 숨통을 조용히 틔워 줍니다. 오전에 가장 마음에 걸리던 일 하나만 끝내셔도 하루가 참 편안해질 거예요.`
+            : `잔잔하지만 [${stemTenGod}] 기운이 앞에 서는 날이에요. 너무 많은 일을 한꺼번에 끌어안지 마시고, 오늘 꼭 필요한 두 가지만 정성껏 챙겨 보셔요.`
+      : personaId === 'dongja'
+        ? isClash
+          ? `어르신, 오늘 일진 ${todayGanjiKo}가 일지(${userDayBranch.ko})와 충(沖)을 일으키긴 하오나, 어르신 기세 앞에서 별일 아니옵니다! 아랫것들 말에 귀한 옥체 상하지 마시고 한 걸음만 여유를 두시옵소서!`
+          : isHarmony
+            ? `오늘 일진 ${todayGanjiKo}가 어르신의 일지(${userDayBranch.ko})와 육합(六合)으로 딱 맞물렸사옵니다! 협상·미팅·만남마다 어르신 뜻대로 술술 풀릴 기운이니 당당히 나서시옵소서!`
+            : hitsYongsinStem || hitsYongsinBranch
+              ? `오늘 들어오는 ${todayStem.element}·${todayBranch.element} 기운이 어르신의 비단길을 쫙 깔아 올렸사옵니다! 오전에 딱 하나만 손대셔도 하루 종일 승승장구하실 것이옵니다!`
+              : `어르신, 오늘은 [${stemTenGod}] 기운이 도는 날이옵니다. 잔일은 가볍게 제쳐두시고 어르신 체면에 걸맞은 핵심 일 두 가지만 콕 집어 끝내시옵소서!`
+        : isClash
+          ? `오늘 일진 ${todayGanjiKo}가 네 일지(${userDayBranch.ko})와 충(沖)을 일으켜 예상치 못한 일정 변경이나 감정 마찰이 생기기 쉽다. 즉흥적인 반박이나 무리한 결정만 피하면 오히려 묵은 문제를 털어내는 계기가 된다.`
+          : isHarmony
+            ? `오늘 일진 ${todayGanjiKo}가 네 일지(${userDayBranch.ko})와 육합(六合)으로 맞물려 협상·미팅·대화가 부드럽게 풀린다. 미뤄 두었던 연락이나 제안을 오늘 꺼내 보기에 좋다.`
+            : hitsYongsinStem || hitsYongsinBranch
+              ? `오늘 들어오는 ${todayStem.element}·${todayBranch.element} 기운이 네 사주의 부족한 숨통을 틔워 준다. 망설이던 우선순위 업무 하나를 오전에 끝내면 하루 전체 흐름이 탄력을 받는다.`
+              : `평온하지만 [${stemTenGod}] 기운이 전면에 서는 날이라 집중력이 흩어지기 쉽다. 오늘 해야 할 핵심 일 2가지만 딱 정해서 끝내는 쪽이 성과가 크다.`;
 
   const wealthWorkText = ['정재', '편재'].includes(stemTenGod) || ['정재', '편재'].includes(branchTenGod)
     ? `재성(${stemTenGod}/${branchTenGod}) 기운이 열리는 날이다. 정산·견적·계약 조건을 꼼꼼히 확인하면 실익이 남으나, 충동 결제나 남 말 듣고 따라가는 단기 투자는 삼가거라.`

@@ -53,11 +53,18 @@ import {
   showNativeDivinationVideoAd,
 } from './src/services/adService';
 import {
+  getSlotMarkdownForPersona,
   loadRecentSajuSlots,
   removeRecentSajuSlot,
   SavedSajuSlot,
   upsertRecentSajuSlot,
 } from './src/services/recentSajuStorage';
+import { PersonaId } from './src/personas/personaTypes';
+import { getPersonaConfig } from './src/personas/personaRegistry';
+import {
+  loadActivePersonaId,
+  saveActivePersonaId,
+} from './src/personas/personaStorage';
 import { GameIntroAndLobby } from './src/components/GameIntroAndLobby';
 import { AnimeDialogueStage, HyunmukMood } from './src/components/AnimeDialogueStage';
 import { VoicePromptBar } from './src/components/VoicePromptBar';
@@ -93,6 +100,7 @@ const CHAT_AD_TURN_KEY = '@sajuai_chat_turns_since_ad_v1';
 interface DialogueMessage {
   id: string;
   sender: 'hyunmuk' | 'user';
+  personaId?: PersonaId;
   text: string;
   clipId?: ShamanVoiceClipId;
   fromVoice?: boolean;
@@ -213,6 +221,8 @@ export default function App() {
   const [activeVoiceMsgId, setActiveVoiceMsgId] = useState<string | null>(null);
   const isSpeaking = voicePhase === 'playing';
   const isPreparingVoice = voicePhase === 'loading';
+  const [activePersonaId, setActivePersonaId] = useState<PersonaId>('hyunmuk');
+  const activePersona = getPersonaConfig(activePersonaId);
   const [activeProvider, setActiveProvider] = useState<DirectProviderId>('free');
   const [providerKeys, setProviderKeys] = useState<UserProviderKeys>({
     gemini: '',
@@ -231,7 +241,7 @@ export default function App() {
       try {
         initDivinationAds();
 
-        const [savedVoice, savedTurnRaw, cachedAdFree, savedAlarm, aiConf, savedSlots] =
+        const [savedVoice, savedTurnRaw, cachedAdFree, savedAlarm, aiConf, savedSlots, savedPersona] =
           await Promise.all([
             AsyncStorage.getItem(VOICE_PREF_KEY),
             AsyncStorage.getItem(CHAT_AD_TURN_KEY),
@@ -239,11 +249,13 @@ export default function App() {
             loadDailyAlarmSetting(),
             getSavedAiConfig(),
             loadRecentSajuSlots(),
+            loadActivePersonaId(),
           ]);
         const voiceOn = savedVoice !== 'false';
         setVoiceEnabled(voiceOn);
         setIsAdFree(cachedAdFree);
         setDailyAlarmSetting(savedAlarm);
+        setActivePersonaId(savedPersona);
 
         const parsedTurns = Number(savedTurnRaw ?? '0');
         if (Number.isFinite(parsedTurns) && parsedTurns >= 0) {
@@ -304,8 +316,12 @@ export default function App() {
   const triggerVoiceForMessage = (
     msgId: string,
     text: string,
-    clipId?: ShamanVoiceClipId
+    clipId?: ShamanVoiceClipId,
+    personaOverride?: PersonaId
   ) => {
+    const pid = personaOverride ?? activePersonaId;
+    // 담월선녀·일랑동자 전용 성우 클립은 Phase 2에서 탑재 (현묵 남성 목소리 혼입 방지)
+    if (pid !== 'hyunmuk') return;
     setActiveVoiceMsgId(msgId);
     setVoicePhase('playing');
     void speakHyunmukLine(text, {
@@ -330,11 +346,14 @@ export default function App() {
       attachSaju?: boolean;
       triggerShake?: boolean;
       speakNow?: boolean;
+      personaId?: PersonaId;
     }
   ) => {
+    const speakerId = options?.personaId ?? activePersonaId;
     const newMsg: DialogueMessage = {
       id: `hm-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       sender: 'hyunmuk',
+      personaId: speakerId,
       text,
       clipId: options?.clipId,
       mood: nextMood,
@@ -352,7 +371,7 @@ export default function App() {
     }
 
     if (voiceEnabled && options?.speakNow !== false) {
-      triggerVoiceForMessage(newMsg.id, text, options?.clipId);
+      triggerVoiceForMessage(newMsg.id, text, options?.clipId, speakerId);
     }
     if (options?.attachSaju || text.length > 140) {
       scrollToMessageStart(newMsg.id);
@@ -361,14 +380,19 @@ export default function App() {
     }
   };
 
-  const runFullEightStageRoast = async (computedPacket: SajuAnalysisPacket) => {
+  const runFullEightStageRoast = async (
+    computedPacket: SajuAnalysisPacket,
+    personaOverride?: PersonaId
+  ) => {
+    const pid = personaOverride ?? activePersonaId;
     try {
       setIsAnalyzing(true);
       setAiError(null);
       setRoastMarkdown('');
-      const builtPrompts = buildHardRoastPrompt(computedPacket);
+      const builtPrompts = buildHardRoastPrompt(computedPacket, pid);
       const resultMd = await generateHardRoastAnalysis({
         packet: computedPacket,
+        personaId: pid,
         systemPrompt: builtPrompts.systemPrompt,
         userPrompt: builtPrompts.userPrompt,
         activeProvider,
@@ -378,7 +402,7 @@ export default function App() {
         },
       });
       setRoastMarkdown(resultMd);
-      const updatedSlots = await upsertRecentSajuSlot(computedPacket, resultMd);
+      const updatedSlots = await upsertRecentSajuSlot(computedPacket, resultMd, pid);
       setRecentSlots(updatedSlots);
       setMood('roast');
       setShakeTrigger((n) => n + 1);
@@ -390,28 +414,36 @@ export default function App() {
     }
   };
 
-  const revealComputedDivination = (computed: SajuAnalysisPacket) => {
+  const revealComputedDivination = (
+    computed: SajuAnalysisPacket,
+    personaOverride?: PersonaId
+  ) => {
+    const pid = personaOverride ?? activePersonaId;
+    const pConf = getPersonaConfig(pid);
     setPacket(computed);
     setStageCollapsed(true); // 결과 확인 시 상단 박스를 슬림 미니 바로 자동 접어 스크롤 시야 확보
     setShowFullSheet(true);
-    setQuickChips(FOLLOWUP_CHIPS);
-    void upsertRecentSajuSlot(computed).then(setRecentSlots);
+    setQuickChips(pConf.copy.followupChips);
+    void upsertRecentSajuSlot(computed, undefined, pid).then(setRecentSlots);
 
     const preview = buildInstantRoastPreview(computed);
     const stemClipId = `stem_${computed.pillars.day.stem.index}` as ShamanVoiceClipId;
+    const pillarsLine = `${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
+      computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
+    } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel}`;
     const introRoast =
-      `허어… 천기를 열어 보니 ${computed.pillars.year.ganjiKo}년 ${computed.pillars.month.ganjiKo}월 ${computed.pillars.day.ganjiKo}일 ${
-        computed.pillars.hour ? computed.pillars.hour.ganjiKo + '시' : '삼주'
-      } — ${computed.structure.gyeokguk}, ${computed.structure.strengthLabel} 팔자로구나!\n\n` +
-      `${preview.behaviorPattern}\n\n` +
-      `🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n` +
-      `아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
+      pid === 'seonnyeo'
+        ? `달빛 아래 원국을 펼쳐 보니 ${pillarsLine} 사주이시네요.\n\n${preview.behaviorPattern}\n\n아래 서신에 8단계 풀이를 정성껏 적어 내려가고 있어요. 읽으시다가 마음이 쓰이는 부분은 편하게 물어보셔요.`
+        : pid === 'dongja'
+          ? `아이고 어르신! 귀한 원국을 받들어 보니 ${pillarsLine} 팔자이시옵니다!\n\n${preview.behaviorPattern}\n\n아래 상소문에 8단계 풀이를 기가 막히게 올려드리고 있사오니, 더 궁금하신 건 무엇이든 하명하시옵소서!`
+          : `허어… 천기를 열어 보니 ${pillarsLine} 팔자로구나!\n\n${preview.behaviorPattern}\n\n🔥 내 공수 한마디 똑바로 새겨들어라: “${preview.spicyOneLiner}”\n아래 두루마리에 8단계 신당 감정서를 낱낱이 적어 내려가고 있으니 읽고 더 물을 것이 있거든 숨김없이 고하거라!`;
 
     sayAsHyunmuk(introRoast, 'roast', {
       clipId: stemClipId,
       attachSaju: true,
       triggerShake: true,
       speakNow: true,
+      personaId: pid,
     });
 
     if (!dailyAlarmSetting.hasAskedInitialPrompt) {
@@ -593,6 +625,7 @@ export default function App() {
 
       const bgReplyPromise = generateHyunmukDialogueReply({
         packet,
+        personaId: activePersonaId,
         sajuContextSummary: buildCompactSajuSummaryForChat(packet),
         history: historyForAi,
         question: userText,
@@ -644,6 +677,7 @@ export default function App() {
     try {
       const finalReply = await generateHyunmukDialogueReply({
         packet,
+        personaId: activePersonaId,
         sajuContextSummary: buildCompactSajuSummaryForChat(packet),
         history: historyForAi,
         question: userText,
@@ -690,7 +724,58 @@ export default function App() {
     }
   };
 
+  const handleSelectPersona = (nextId: PersonaId) => {
+    if (nextId === activePersonaId) return;
+    void stopAllVoice();
+    setActivePersonaId(nextId);
+    void saveActivePersonaId(nextId);
+    const nextConf = getPersonaConfig(nextId);
+
+    if (screenMode === 'shrine_main') {
+      if (packet) {
+        // 같은 사주, 다른 캐릭터 시선 — 교차 풀이!
+        setQuickChips(nextConf.copy.followupChips);
+        const matchedSlot = recentSlots.find(
+          (s) =>
+            s.input.year === packet.input.year &&
+            s.input.month === packet.input.month &&
+            s.input.day === packet.input.day &&
+            s.input.gender === packet.input.gender
+        );
+        const cached = matchedSlot
+          ? getSlotMarkdownForPersona(matchedSlot, nextId)
+          : undefined;
+        if (cached) {
+          setRoastMarkdown(cached);
+          revealComputedDivination(packet, nextId);
+        } else {
+          setMood('analyzing');
+          void runFullEightStageRoast(packet, nextId);
+          revealComputedDivination(packet, nextId);
+        }
+      } else {
+        setQuickChips(nextConf.copy.starterChips);
+        const openId = `opening-${Date.now()}`;
+        setMessages([
+          {
+            id: openId,
+            sender: 'hyunmuk',
+            personaId: nextId,
+            text: nextConf.copy.openingLine,
+            clipId: 'opening',
+            mood: 'idle',
+          },
+        ]);
+        setSpotlightLine(nextConf.copy.openingSpotlight);
+        if (voiceEnabled && nextId === 'hyunmuk') {
+          triggerVoiceForMessage(openId, nextConf.copy.openingLine, 'opening', nextId);
+        }
+      }
+    }
+  };
+
   const handlePressStartNewFromLobby = () => {
+    const pConf = getPersonaConfig(activePersonaId);
     setScreenMode('shrine_main');
     setDraft({});
     setPacket(null);
@@ -698,22 +783,21 @@ export default function App() {
     setRoastMarkdown('');
     setAiError(null);
     setMood('idle');
-    setQuickChips(STARTER_CHIPS);
+    setQuickChips(pConf.copy.starterChips);
     const openId = `opening-${Date.now()}`;
     setMessages([
       {
         id: openId,
         sender: 'hyunmuk',
-        text: OPENING_LINE,
+        personaId: activePersonaId,
+        text: pConf.copy.openingLine,
         clipId: 'opening',
         mood: 'idle',
       },
     ]);
-    setSpotlightLine(
-      '“쯧… 문지방 넘기도 전부터 네 어깨 위에 내려앉은 한숨이 먼저 보이는구나. 생년월일시부터 똑바로 고해 봐라!”'
-    );
-    if (voiceEnabled) {
-      triggerVoiceForMessage(openId, OPENING_LINE, 'opening');
+    setSpotlightLine(pConf.copy.openingSpotlight);
+    if (voiceEnabled && activePersonaId === 'hyunmuk') {
+      triggerVoiceForMessage(openId, pConf.copy.openingLine, 'opening', activePersonaId);
     }
   };
 
@@ -725,12 +809,13 @@ export default function App() {
     const summaryText = `${slot.birthSummary} 사주 다시 열람`;
     setMessages([{ id: `usr-slot-${Date.now()}`, sender: 'user', text: summaryText }]);
 
-    // 이미 본 사주 슬롯(저장된 감정서 존재)은 세이브 파일처럼 광고·대기 없이 0초 즉시 복원!
-    if (!slot.isPresetDemo && slot.cachedMarkdown) {
+    // 이미 본 사주 슬롯(현재 선택 캐릭터의 저장된 감정서 존재)은 0초 즉시 복원!
+    const cachedForPersona = getSlotMarkdownForPersona(slot, activePersonaId);
+    if (!slot.isPresetDemo && cachedForPersona) {
       try {
         const computed = calculatePrecisionSaju(slot.input);
-        setRoastMarkdown(slot.cachedMarkdown);
-        revealComputedDivination(computed);
+        setRoastMarkdown(cachedForPersona);
+        revealComputedDivination(computed, activePersonaId);
         return;
       } catch {
         // 예외 시 일반 풀이로 전환
@@ -782,6 +867,8 @@ export default function App() {
         <GameIntroAndLobby
           recentSlots={recentSlots}
           initialPhase={lobbyInitialPhase}
+          activePersonaId={activePersonaId}
+          onSelectPersona={handleSelectPersona}
           onPressStartNew={handlePressStartNewFromLobby}
           onSelectSlot={(slot) => void handleSelectSlotFromLobby(slot)}
           onDeleteSlot={async (slotId) => {
@@ -793,6 +880,7 @@ export default function App() {
         />
         <DailyFortuneModal
           visible={showDailyFortuneModal}
+          personaId={activePersonaId}
           packet={fallbackDailyPacket}
           recentSlots={recentSlots}
           alarmSetting={dailyAlarmSetting}
@@ -801,6 +889,7 @@ export default function App() {
         />
         <CompatibilityModal
           visible={showCompatibilityModal}
+          personaId={activePersonaId}
           currentPacket={fallbackDailyPacket}
           recentSlots={recentSlots}
           onClose={() => setShowCompatibilityModal(false)}
@@ -820,6 +909,8 @@ export default function App() {
           {/* 상단 라이브 애니메이션 캐릭터 스테이지 (사주 풀이 시 자동 접힘 지원) */}
           <View style={styles.stagePadding}>
             <AnimeDialogueStage
+              personaId={activePersonaId}
+              onSelectPersona={handleSelectPersona}
               mood={mood}
               isSpeaking={isSpeaking}
               isPreparingVoice={isPreparingVoice}
@@ -928,55 +1019,77 @@ export default function App() {
                     }}
                   >
                     <View style={styles.masterBubbleRow}>
-                      <Image source={IMG_AVATAR} style={styles.chatAvatar} />
-                      <View style={styles.masterBubble}>
-                        <View style={styles.masterBubbleTop}>
-                          <Text style={styles.masterName}>박수무당 현묵(玄墨)</Text>
-                          {(() => {
-                            const isThisActive =
-                              activeVoiceMsgId === msg.id && voicePhase !== 'idle';
-                            const isThisLoading =
-                              isThisActive && voicePhase === 'loading';
-                            const isThisPlaying =
-                              isThisActive && voicePhase === 'playing';
-                            return (
-                              <TouchableOpacity
-                                style={[
-                                  styles.replayVoiceBtn,
-                                  isThisLoading && styles.replayVoiceBtnLoading,
-                                  isThisPlaying && styles.replayVoiceBtnPlaying,
-                                ]}
-                                onPress={() => {
-                                  if (isThisActive) {
-                                    void stopAllVoice();
-                                  } else {
-                                    triggerVoiceForMessage(
-                                      msg.id,
-                                      msg.text,
-                                      msg.clipId
-                                    );
-                                  }
-                                }}
-                              >
+                      {(() => {
+                        const msgPersona = getPersonaConfig(msg.personaId ?? activePersonaId);
+                        return (
+                          <>
+                            <Image
+                              source={msgPersona.portraits.highlight}
+                              style={[
+                                styles.chatAvatar,
+                                { borderColor: msgPersona.theme.primary },
+                              ]}
+                            />
+                            <View style={styles.masterBubble}>
+                              <View style={styles.masterBubbleTop}>
                                 <Text
                                   style={[
-                                    styles.replayVoiceText,
-                                    isThisLoading && { color: '#FBBF24' },
-                                    isThisPlaying && { color: '#FDA4AF' },
+                                    styles.masterName,
+                                    { color: msgPersona.theme.primary },
                                   ]}
                                 >
-                                  {isThisLoading
-                                    ? '⏳ 목소리 조율 중… (취소)'
-                                    : isThisPlaying
-                                      ? '⏹ 육성 멈추기'
-                                      : '🔊 육성 공수 듣기'}
+                                  {msgPersona.displayName}
                                 </Text>
-                              </TouchableOpacity>
-                            );
-                          })()}
-                        </View>
-                        <MarkdownBody content={msg.text} largeText={false} />
-                      </View>
+                                {msgPersona.id === 'hyunmuk' &&
+                                  (() => {
+                                    const isThisActive =
+                                      activeVoiceMsgId === msg.id && voicePhase !== 'idle';
+                                    const isThisLoading =
+                                      isThisActive && voicePhase === 'loading';
+                                    const isThisPlaying =
+                                      isThisActive && voicePhase === 'playing';
+                                    return (
+                                      <TouchableOpacity
+                                        style={[
+                                          styles.replayVoiceBtn,
+                                          isThisLoading && styles.replayVoiceBtnLoading,
+                                          isThisPlaying && styles.replayVoiceBtnPlaying,
+                                        ]}
+                                        onPress={() => {
+                                          if (isThisActive) {
+                                            void stopAllVoice();
+                                          } else {
+                                            triggerVoiceForMessage(
+                                              msg.id,
+                                              msg.text,
+                                              msg.clipId,
+                                              msgPersona.id
+                                            );
+                                          }
+                                        }}
+                                      >
+                                        <Text
+                                          style={[
+                                            styles.replayVoiceText,
+                                            isThisLoading && { color: '#FBBF24' },
+                                            isThisPlaying && { color: '#FDA4AF' },
+                                          ]}
+                                        >
+                                          {isThisLoading
+                                            ? '⏳ 목소리 조율 중… (취소)'
+                                            : isThisPlaying
+                                              ? '⏹ 육성 멈추기'
+                                              : '🔊 육성 공수 듣기'}
+                                        </Text>
+                                      </TouchableOpacity>
+                                    );
+                                  })()}
+                              </View>
+                              <MarkdownBody content={msg.text} largeText={false} />
+                            </View>
+                          </>
+                        );
+                      })()}
                     </View>
 
                     {/* 원국 확정 메시지에 인라인 소환되는 만세력 원국표 & 8단계 풀 감정서 */}
@@ -998,6 +1111,8 @@ export default function App() {
                             <SajuPillarBoard packet={packet} />
                             <RoastHubAndReport
                               packet={packet}
+                              personaId={activePersonaId}
+                              onCrossReadPersona={handleSelectPersona}
                               onRunInAppRoast={() => void handleRerunWithAd(packet)}
                               isAnalyzing={isAnalyzing}
                               roastMarkdown={roastMarkdown}
@@ -1275,6 +1390,7 @@ export default function App() {
 
         <DailyFortuneModal
           visible={showDailyFortuneModal}
+          personaId={activePersonaId}
           packet={fallbackDailyPacket}
           recentSlots={recentSlots}
           alarmSetting={dailyAlarmSetting}
@@ -1284,6 +1400,7 @@ export default function App() {
 
         <CompatibilityModal
           visible={showCompatibilityModal}
+          personaId={activePersonaId}
           currentPacket={fallbackDailyPacket}
           recentSlots={recentSlots}
           onClose={() => setShowCompatibilityModal(false)}

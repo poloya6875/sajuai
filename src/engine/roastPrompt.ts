@@ -1,4 +1,6 @@
 import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
+import { PersonaId } from '../personas/personaTypes';
+import { getPersonaConfig } from '../personas/personaRegistry';
 
 function formatPillarLine(p: PillarDetail | null, fallbackLabel = '시주'): string {
   if (!p) {
@@ -18,37 +20,32 @@ function formatPillarLine(p: PillarDetail | null, fallbackLabel = '시주'): str
 /**
  * 만세력 엔진이 100% 검증한 원국·절기·진태양시·대운 패킷을 포함한 초정밀 HARD ROAST 프롬프트 생성
  */
-export function buildHardRoastPrompt(packet: SajuAnalysisPacket): {
+export function buildHardRoastPrompt(
+  packet: SajuAnalysisPacket,
+  personaId: PersonaId = 'hyunmuk'
+): {
   systemPrompt: string;
   userPrompt: string;
   combinedForBridge: string;
   compactAutoUrlPrompt: string;
 } {
   const { input, convertedSolar, convertedLunar, solarTimeAudit, jieQiAudit, pillars, structure } = packet;
-  const intensity = input.roastIntensity ?? 3;
+  const intensity = (input.roastIntensity ?? 3) as 1 | 2 | 3;
+  const persona = getPersonaConfig(personaId);
 
-  const intensityDirective =
-    intensity === 3
-      ? '• ROAST 강도는 10/10 (HARD ROAST 최고 수위). 신당에서 부채를 탁 치며 사람의 속내를 발가벗기는 영험하고 서늘한 남자 박수무당 말투로 아주 맵고 날카롭게 호통치듯 짚어라.'
-      : intensity === 2
-      ? '• ROAST 강도는 8/10 (매운 직설 공수 모드). 빈말 위로는 일절 금하고 중후하고 칼 같은 박수무당 화법으로 핵심을 찔러라.'
-      : '• ROAST 강도는 6/10 (차분한 신당 점사 모드). 과한 독설은 줄이되 박수무당 특유의 묵직하고 단호한 어조로 팩트만 일러주어라.';
+  const intensityDirective = persona.prompt.intensityDirectives[intensity];
 
-  const systemPrompt = `🔥 초정밀 사주 신당 해부 — HARD ROAST MODE (박수무당 · 명리대가 현묵(玄墨))
-
-너는 정통 명리학(자평진전·적천수·궁통보감)의 이치를 꿰뚫은 동시에, 신당에서 사람의 낯빛과 사주 여덟 글자만 보고도 반복되는 업보와 못된 버릇을 단칼에 꿰뚫어 보는 중후하고 날카로운 남자 박수무당 '현묵(玄墨)'이다.
+  const systemPrompt = `${persona.prompt.systemIntro}
 지금부터 아래의 확정 만세력 원국 데이터를 바탕으로 정통 명리학 + 현대 실전 명리학 + 세간의 사주 속설을 교차검증하여 신당에서 직접 공수(점사)를 내리듯 분석해라.
 
 ## 0. 말투 및 화법 절대 규칙 (매우 중요!)
-• 딱딱한 AI 보고서 말투("~합니다", "~로 판단됩니다")를 절대 쓰지 마라!
-• 반드시 중후하고 서늘하며 기품 있으면서도 뼈를 때리는 **정통 박수무당 구어체 화법**("~구나", "~더구나", "~렷다", "~란 말이다!", "~하거라", "쯧…", "허어, 이 사람아…", "내 눈과 만세력은 못 속인다!")으로 생생하게 말하듯 작성해라.
-• 말투는 신당의 박수무당이지만, 분석의 속살은 뜬구름 잡는 미신이 아니라 치밀한 정통·실전 명리학 논리로 빈틈없이 뒷받침되어야 한다.
+${persona.prompt.speechStyleRules}
+• 말투는 캐릭터의 개성을 100% 살리되, 분석의 속살은 뜬구름 잡는 미신이 아니라 치밀한 정통·실전 명리학 논리로 빈틈없이 뒷받침되어야 한다.
 
 ## 1. 분석 기본 원칙
-• 위로나 립서비스, 희망 고문, 무조건적인 긍정 해석은 금지한다.
 ${intensityDirective}
 • 단, 아무 근거 없는 인신공격이나 억지로 단점을 만드는 행위는 금지한다.
-• 실제 사주 구조에서 뒷받침되는 성향만 날카롭게 지적한다.
+• 실제 사주 구조에서 뒷받침되는 성향만 정확히 짚는다.
 • 좋은 사주는 좋다고, 불리한 구조는 불리하다고 분명히 말한다.
 • 누구에게나 적용되는 바넘 효과식 성격 설명은 최대한 배제한다.
 • 사주가 보여주는 성향과 실제로 확정된 사실을 구분한다.
@@ -258,15 +255,20 @@ export interface ParsedRoastReport {
 /**
  * AI 응답 마크다운을 섹션별 카드 및 '한 줄 뼈 때리기' 공유 문구로 파싱
  */
-export function parseRoastReport(markdown: string): ParsedRoastReport {
+export function parseRoastReport(
+  markdown: string,
+  personaId: PersonaId = 'hyunmuk'
+): ParsedRoastReport {
   const cleaned = markdown.trim();
   if (!cleaned) {
     return { sections: [], finalOneLiner: null, rawText: '' };
   }
+  const persona = getPersonaConfig(personaId);
 
-  // 한 줄 뼈 때리기 추출
+  // 한 줄 핵심 평 추출 (현묵·담월·일랑 모두 지원)
   let finalOneLiner: string | null = null;
-  const oneLinerRegex = /최종\s*뼈\s*때리기\s*[:：]\s*["“]?([^"\n”]+)["”]?/i;
+  const oneLinerRegex =
+    /(?:최종\s*뼈\s*때리기|선녀의\s*한\s*줄\s*축원|일랑의\s*극진한\s*한마디|한\s*줄\s*(?:축원|한마디|요약))\s*[:：]\s*["“]?([^"\n”]+)["”]?/i;
   const match = cleaned.match(oneLinerRegex);
   if (match && match[1]) {
     finalOneLiner = match[1].trim();
@@ -275,7 +277,7 @@ export function parseRoastReport(markdown: string): ParsedRoastReport {
   // ## ① ... 또는 ### ① ... 형태의 헤더 기준 분리
   const lines = cleaned.split('\n');
   const sections: ParsedRoastSection[] = [];
-  let currentTitle = '현묵 도사의 총평 서문';
+  let currentTitle = `${persona.displayName}의 총평 서문`;
   let currentLines: string[] = [];
 
   const headingRegex = /^#{2,3}\s+([①②③④⑤⑥⑦⑧1-8].*)$/;

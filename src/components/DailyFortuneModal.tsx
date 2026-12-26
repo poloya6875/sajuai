@@ -25,11 +25,12 @@ import {
   speakHyunmukLine,
   stopHyunmukSpeech,
 } from '../services/voiceService';
-
-const MASTER_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
+import { PersonaId } from '../personas/personaTypes';
+import { getPersonaConfig } from '../personas/personaRegistry';
 
 interface Props {
   visible: boolean;
+  personaId?: PersonaId;
   packet: SajuAnalysisPacket | null;
   recentSlots: SavedSajuSlot[];
   alarmSetting: DailyAlarmSetting;
@@ -39,12 +40,14 @@ interface Props {
 
 export const DailyFortuneModal: React.FC<Props> = ({
   visible,
+  personaId = 'hyunmuk',
   packet,
   recentSlots,
   alarmSetting,
   onUpdateAlarm,
   onClose,
 }) => {
+  const persona = getPersonaConfig(personaId);
   const [selectedId, setSelectedId] = useState<string>(
     packet ? '__current__' : recentSlots[0]?.id ?? '__current__'
   );
@@ -100,8 +103,8 @@ export const DailyFortuneModal: React.FC<Props> = ({
   }, [packet, recentSlots, selectedId]);
 
   const report = useMemo(
-    () => (activePacket ? computeDailyFortune(activePacket) : null),
-    [activePacket]
+    () => (activePacket ? computeDailyFortune(activePacket, new Date(), personaId) : null),
+    [activePacket, personaId]
   );
 
   const iljuLabel = activePacket
@@ -230,10 +233,13 @@ export const DailyFortuneModal: React.FC<Props> = ({
               <Animated.View style={{ opacity: fadeAnim, gap: 10 }}>
                 <View style={styles.heroCard}>
                   <View style={styles.ownerRow}>
-                    <Image source={MASTER_AVATAR} style={styles.masterThumb} />
+                    <Image
+                      source={persona.portraits.highlight}
+                      style={[styles.masterThumb, { borderColor: persona.theme.primary }]}
+                    />
                     <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.ownerBadge} numberOfLines={1}>
-                        {activeOwnerLabel}
+                      <Text style={[styles.ownerBadge, { color: persona.theme.primary }]} numberOfLines={1}>
+                        {persona.shortName} · {activeOwnerLabel}
                       </Text>
                       <Text style={styles.dateText}>
                         {report.dateLabel} · {report.todayGanjiKo}({report.todayGanjiHanja})일
@@ -246,14 +252,16 @@ export const DailyFortuneModal: React.FC<Props> = ({
 
                   <Text style={styles.headline}>{report.headline}</Text>
 
-                  <TouchableOpacity
-                    style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
-                    onPress={() => void handleToggleVoice()}
-                  >
-                    <Text style={styles.voiceBtnText}>
-                      {speaking ? '■ 현묵 육성 멈추기' : '▶ 현묵 도사 육성 듣기'}
-                    </Text>
-                  </TouchableOpacity>
+                  {persona.id === 'hyunmuk' && (
+                    <TouchableOpacity
+                      style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                      onPress={() => void handleToggleVoice()}
+                    >
+                      <Text style={styles.voiceBtnText}>
+                        {speaking ? '■ 현묵 육성 멈추기' : '▶ 현묵 도사 육성 듣기'}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
                 </View>
 
                 <View style={styles.sectionCard}>

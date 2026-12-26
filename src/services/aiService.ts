@@ -7,6 +7,8 @@ import {
   buildMasterEightStageReport,
   buildMasterFollowupReply,
 } from '../engine/offlineMasterEngine';
+import { PersonaId } from '../personas/personaTypes';
+import { getPersonaConfig } from '../personas/personaRegistry';
 
 export type DirectProviderId = 'free' | 'gemini' | 'openai' | 'claude' | 'grok';
 
@@ -462,13 +464,14 @@ async function callCommuteStudioFreeAi(params: {
 
 export async function generateHardRoastAnalysis(params: {
   packet: SajuAnalysisPacket;
+  personaId?: PersonaId;
   systemPrompt: string;
   userPrompt: string;
   activeProvider: DirectProviderId;
   providerKeys: UserProviderKeys;
   onStreamUpdate?: (partialText: string) => void;
 }): Promise<string> {
-  const { packet, systemPrompt, userPrompt, activeProvider, providerKeys, onStreamUpdate } = params;
+  const { packet, personaId = 'hyunmuk', systemPrompt, userPrompt, activeProvider, providerKeys, onStreamUpdate } = params;
 
   if (activeProvider === 'gemini' && providerKeys.gemini.trim()) {
     return await callUserGemini(
@@ -525,13 +528,14 @@ export async function generateHardRoastAnalysis(params: {
     return freeAiReport;
   }
 
-  const localMasterReport = buildMasterEightStageReport(packet);
+  const localMasterReport = buildMasterEightStageReport(packet, personaId);
   onStreamUpdate?.(localMasterReport);
   return localMasterReport;
 }
 
 export async function generateHyunmukDialogueReply(params: {
   packet: SajuAnalysisPacket;
+  personaId?: PersonaId;
   sajuContextSummary: string;
   history: { role: 'user' | 'assistant'; text: string }[];
   question: string;
@@ -539,14 +543,13 @@ export async function generateHyunmukDialogueReply(params: {
   providerKeys: UserProviderKeys;
   onStreamUpdate?: (partialText: string) => void;
 }): Promise<string> {
-  const sys = `너는 신당에서 부채를 쥐고 사람의 사주팔자와 속내를 단칼에 꿰뚫어 보는 중후하고 날카로운 남자 박수무당 겸 정통 명리학자 '현묵(玄墨)'이다.
-절대로 AI 챗봇이나 상담원 같은 딱딱한 존댓말("~입니다", "~하세요")을 쓰지 마라!
-반드시 실제 성우가 연기하는 박수무당의 서늘하고 카리스마 넘치는 구어체("쯧…", "허어, 이 사람아!", "~구나", "~더구나", "~렷다", "~란 말이다!", "~하거라")로 말해라.
-단, 허무맹랑한 아무 말이나 던지지 말고 반드시 아래 [확정 사주 요약](일간·격국·용신·합충·대운·세운)의 명리학적 근거를 들어, [핵심 명리 근거 → 현실 처방 → 폐부를 찌르는 마지막 한마디] 순서로 4~6문장 내외로 찰지고 생생하게 대답해라.`;
+  const personaId: PersonaId = params.personaId ?? 'hyunmuk';
+  const persona = getPersonaConfig(personaId);
+  const sys = persona.prompt.dialogueSystemPrompt;
 
   const recentHistory = params.history
     .slice(-6)
-    .map((m) => `${m.role === 'user' ? '의뢰인' : '현묵'}: ${m.text}`)
+    .map((m) => `${m.role === 'user' ? '의뢰인' : persona.shortName}: ${m.text}`)
     .join('\n');
 
   const usr = `[의뢰인의 확정 사주 요약]
@@ -558,7 +561,7 @@ ${recentHistory || '(첫 후속 질문)'}
 [의뢰인의 새 질문]
 "${params.question}"
 
-위 질문에 대해 현묵 캐릭터 그대로 명리학적 근거를 들어 날카롭게 답해라.`;
+위 질문에 대해 ${persona.displayName} 캐릭터의 말투와 화법 그대로 명리학적 근거를 들어 답변해라.`;
 
   // 사용자가 본인 개인 API 키를 직접 연결한 경우에는 해당 모델로 우선 호출
   if (
@@ -570,6 +573,7 @@ ${recentHistory || '(첫 후속 질문)'}
     try {
       return await generateHardRoastAnalysis({
         packet: params.packet,
+        personaId,
         systemPrompt: sys,
         userPrompt: usr,
         activeProvider: params.activeProvider,
@@ -598,7 +602,8 @@ ${recentHistory || '(첫 후속 질문)'}
   const localReply = buildMasterFollowupReply(
     params.packet,
     params.question,
-    params.history
+    params.history,
+    personaId
   );
   params.onStreamUpdate?.(localReply);
   return localReply;

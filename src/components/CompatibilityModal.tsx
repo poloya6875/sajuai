@@ -26,12 +26,12 @@ import {
   speakHyunmukLine,
   stopHyunmukSpeech,
 } from '../services/voiceService';
-
-const MASTER_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
-const MASTER_ANALYZING = require('../../assets/characters/master_analyzing.jpg');
+import { PersonaId } from '../personas/personaTypes';
+import { getPersonaConfig } from '../personas/personaRegistry';
 
 interface Props {
   visible: boolean;
+  personaId?: PersonaId;
   currentPacket: SajuAnalysisPacket | null;
   recentSlots: SavedSajuSlot[];
   onClose: () => void;
@@ -39,11 +39,36 @@ interface Props {
 
 type ModalPhase = 'input' | 'analyzing' | 'result';
 
-function buildHyunmukVerdictQuote(
+function buildPersonaVerdictQuote(
+  personaId: PersonaId,
   score: number,
   dayA: string,
   dayB: string
 ): string {
+  if (personaId === 'seonnyeo') {
+    if (score >= 86) {
+      return `${dayA}일주와 ${dayB}일주가 서로의 빈자리를 다정히 채워주는 참 고운 인연이에요. 함께할수록 마음이 편안해질 거예요.`;
+    }
+    if (score >= 74) {
+      return `따뜻하게 이어지는 좋은 궁합이에요. 가까워질수록 서운한 마음만 쌓아두지 않고 부드럽게 나누시면 오래 빛날 인연입니다.`;
+    }
+    if (score >= 62) {
+      return `서로 다른 계절을 품고 있어 가끔 엇갈릴 순 있지만, 그래서 더 마음이 향하는 인연이에요. 다름을 존중해 주셔요.`;
+    }
+    return `결이 달라 가끔 마음이 부딪힐 수 있지만, 서로의 속도를 조금만 배려해 주면 단단한 동반자가 될 수 있어요.`;
+  }
+  if (personaId === 'dongja') {
+    if (score >= 86) {
+      return `경사로다 어르신! ${dayA}일주와 ${dayB}일주가 만나 천생연분 명품 콤비가 터졌사옵니다! 옆에서 보기도 눈이 부실 지경이옵니다!`;
+    }
+    if (score >= 74) {
+      return `오호라 어르신! 아주 훌륭한 궁합이옵니다! 어르신께서 넓은 아량으로 딱 한 번만 먼저 웃어주시면 상대가 평생 충성을 맹세할 것이옵니다!`;
+    }
+    if (score >= 62) {
+      return `불꽃이 톡톡 튀는 매력 만점 인연이옵니다! 가끔 티격태격하셔도 결국 어르신 매력에 푹 빠져 돌아올 팔자이옵니다, 헤헤!`;
+    }
+    return `아이고 어르신, 서로 개성이 너무 대단하셔서 불티가 좀 튀긴 하옵니다만, 어르신께서 여유만 쥐고 이끄시면 아주 찰떡같이 길들여질 인연이옵니다!`;
+  }
   if (score >= 86) {
     return `허어... ${dayA}일주와 ${dayB}일주는 서로 빈 오행을 딱 채워주는 귀한 궁합이로구나. 만나면 시너지가 확 살아난다!`;
   }
@@ -66,10 +91,12 @@ function formatPersonMeta(packet: SajuAnalysisPacket): string {
 
 export const CompatibilityModal: React.FC<Props> = ({
   visible,
+  personaId = 'hyunmuk',
   currentPacket,
   recentSlots,
   onClose,
 }) => {
+  const persona = getPersonaConfig(personaId);
   const availableSlots = recentSlots.length > 0 ? recentSlots : DEMO_PRESET_SLOTS;
   const [phase, setPhase] = useState<ModalPhase>('input');
   const [slotAId, setSlotAId] = useState<string>(
@@ -236,12 +263,14 @@ export const CompatibilityModal: React.FC<Props> = ({
     setAnalyzeStep(0);
     setPhase('analyzing');
 
-    // 현묵 도사 실제 육성 재생
-    setSpeaking(true);
-    void speakHyunmukLine('연애 궁합', {
-      clipId: 'topic_love',
-      onDone: () => setSpeaking(false),
-    });
+    // 현묵 선택 시 실제 육성 재생 (담월·일랑 전용 음성은 Phase 2에서 탑재)
+    if (persona.id === 'hyunmuk') {
+      setSpeaking(true);
+      void speakHyunmukLine('연애 궁합', {
+        clipId: 'topic_love',
+        onDone: () => setSpeaking(false),
+      });
+    }
 
     const t1 = setTimeout(() => setAnalyzeStep(1), 520);
     const t2 = setTimeout(() => setAnalyzeStep(2), 1040);
@@ -323,11 +352,20 @@ export const CompatibilityModal: React.FC<Props> = ({
               keyboardShouldPersistTaps="handled"
             >
               <View style={styles.masterIntroCard}>
-                <Image source={MASTER_AVATAR} style={styles.masterThumb} />
+                <Image
+                  source={persona.portraits.highlight}
+                  style={[styles.masterThumb, { borderColor: persona.theme.primary }]}
+                />
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.masterName}>현묵(玄墨) 도사</Text>
+                  <Text style={[styles.masterName, { color: persona.theme.primary }]}>
+                    {persona.displayName}
+                  </Text>
                   <Text style={styles.masterIntroText}>
-                    “두 사람의 생년월일을 대보거라. 합인지 충인지 내가 직접 갈라주지.”
+                    {persona.id === 'seonnyeo'
+                      ? '“두 분의 생년월일을 알려주셔요. 서로를 비추는 인연의 결을 조용히 살펴드릴게요.”'
+                      : persona.id === 'dongja'
+                        ? '“어르신! 두 분 생년월일만 대보시옵소서. 소인이 기가 막힌 궁합을 점쳐 올리겠사옵니다!”'
+                        : '“두 사람의 생년월일을 대보거라. 합인지 충인지 내가 직접 갈라주지.”'}
                   </Text>
                 </View>
               </View>
@@ -533,37 +571,44 @@ export const CompatibilityModal: React.FC<Props> = ({
               </View>
 
               <TouchableOpacity
-                style={styles.runBtn}
+                style={[styles.runBtn, { backgroundColor: persona.theme.primary }]}
                 activeOpacity={0.86}
                 onPress={handleRunCompatibility}
               >
-                <Text style={styles.runBtnText}>현묵 도사에게 궁합 물어보기</Text>
+                <Text style={styles.runBtnText}>
+                  {persona.shortName}에게 궁합 물어보기
+                </Text>
               </TouchableOpacity>
             </ScrollView>
           )}
 
-          {/* 2단계: 현묵 도사 점괘 분석 연출 */}
+          {/* 2단계: 선택 캐릭터 점괘 분석 연출 */}
           {phase === 'analyzing' && resultBundle && (
             <View style={styles.analyzingStage}>
               <Animated.View
                 style={[
                   styles.auraRing,
-                  { transform: [{ scale: pulseAnim }] },
+                  {
+                    borderColor: persona.theme.primary,
+                    transform: [{ scale: pulseAnim }],
+                  },
                 ]}
               >
                 <Image
-                  source={MASTER_ANALYZING}
+                  source={persona.portraits.analyzing}
                   style={styles.analyzingPortrait}
                 />
               </Animated.View>
 
-              <View style={styles.matchupPill}>
-                <Text style={styles.matchupText}>
+              <View style={[styles.matchupPill, { borderColor: persona.theme.primary }]}>
+                <Text style={[styles.matchupText, { color: persona.theme.primary }]}>
                   {resultBundle.packetA.pillars.day.ganjiKo}일주  ×  {resultBundle.packetB.pillars.day.ganjiKo}일주
                 </Text>
               </View>
 
-              <Text style={styles.analyzingTitle}>현묵 도사가 궁합을 짚는 중...</Text>
+              <Text style={styles.analyzingTitle}>
+                {persona.displayName} 궁합을 짚는 중...
+              </Text>
               <Text style={styles.analyzingStepText}>
                 “{analyzeLines[analyzeStep]}”
               </Text>
@@ -584,24 +629,32 @@ export const CompatibilityModal: React.FC<Props> = ({
                   gap: 10,
                 }}
               >
-                {/* 현묵 도사 직설 한마디 + 육성 */}
-                <View style={styles.verdictSpeechCard}>
-                  <Image source={MASTER_AVATAR} style={styles.masterThumbLg} />
+                {/* 선택 캐릭터 직설/위로/아부 한마디 + 육성 */}
+                <View style={[styles.verdictSpeechCard, { borderColor: persona.theme.primary }]}>
+                  <Image
+                    source={persona.portraits.highlight}
+                    style={[styles.masterThumbLg, { borderColor: persona.theme.primary }]}
+                  />
                   <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
                     <View style={styles.verdictTopRow}>
-                      <Text style={styles.masterName}>현묵(玄墨)의 궁합 한마디</Text>
-                      <TouchableOpacity
-                        style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
-                        onPress={() => void handleToggleVoice()}
-                      >
-                        <Text style={styles.voiceBtnText}>
-                          {speaking ? '■ 멈추기' : '▶ 육성'}
-                        </Text>
-                      </TouchableOpacity>
+                      <Text style={[styles.masterName, { color: persona.theme.primary }]}>
+                        {persona.shortName}의 궁합 한마디
+                      </Text>
+                      {persona.id === 'hyunmuk' && (
+                        <TouchableOpacity
+                          style={[styles.voiceBtn, speaking && styles.voiceBtnActive]}
+                          onPress={() => void handleToggleVoice()}
+                        >
+                          <Text style={styles.voiceBtnText}>
+                            {speaking ? '■ 멈추기' : '▶ 육성'}
+                          </Text>
+                        </TouchableOpacity>
+                      )}
                     </View>
                     <Text style={styles.verdictQuote}>
                       “
-                      {buildHyunmukVerdictQuote(
+                      {buildPersonaVerdictQuote(
+                        persona.id,
                         resultBundle.compat.score,
                         resultBundle.packetA.pillars.day.ganjiKo,
                         resultBundle.packetB.pillars.day.ganjiKo

@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BirthInput, SajuAnalysisPacket } from '../engine/sajuEngine';
 import { KOREAN_CITIES } from '../engine/koreanGeoAndTime';
+import { PersonaId } from '../personas/personaTypes';
 
 const RECENT_SAJU_STORAGE_KEY = '@sajuai_recent_5_slots_v1';
 const MAX_RECENT_SLOTS = 5;
@@ -11,8 +12,23 @@ export interface SavedSajuSlot {
   input: BirthInput;
   ganjiBadge: string;      // 예: "병오(丙午)일주 · 건록격"
   birthSummary: string;    // 예: "1995.05.15 (양력) 14:30 · 서울 남성"
-  cachedMarkdown?: string; // 이미 생성된 8단계 감정서가 있으면 세이브 슬롯처럼 즉시 복원
+  cachedMarkdown?: string; // 기존 현묵 8단계 감정서 (하위호환)
+  cachedByPersona?: Partial<Record<PersonaId, string>>; // 페르소나별 8단계 감정서 캐시
+  lastPersonaId?: PersonaId;
   isPresetDemo?: boolean;
+}
+
+export function getSlotMarkdownForPersona(
+  slot: SavedSajuSlot,
+  personaId: PersonaId
+): string | undefined {
+  if (slot.cachedByPersona?.[personaId]) {
+    return slot.cachedByPersona[personaId];
+  }
+  if (personaId === 'hyunmuk' && slot.cachedMarkdown) {
+    return slot.cachedMarkdown;
+  }
+  return undefined;
 }
 
 export const DEMO_PRESET_SLOTS: SavedSajuSlot[] = [
@@ -143,14 +159,26 @@ export async function loadRecentSajuSlots(): Promise<SavedSajuSlot[]> {
 
 export async function upsertRecentSajuSlot(
   packet: SajuAnalysisPacket,
-  cachedMarkdown?: string
+  cachedMarkdown?: string,
+  personaId: PersonaId = 'hyunmuk'
 ): Promise<SavedSajuSlot[]> {
   const existing = await loadRecentSajuSlots();
-  const nextSlot = formatSlotFromPacket(packet, cachedMarkdown);
+  const nextSlot = formatSlotFromPacket(packet, personaId === 'hyunmuk' ? cachedMarkdown : undefined);
   const prevMatch = existing.find((item) => item.id === nextSlot.id);
-  if (!nextSlot.cachedMarkdown && prevMatch?.cachedMarkdown) {
-    nextSlot.cachedMarkdown = prevMatch.cachedMarkdown;
+
+  const mergedByPersona: Partial<Record<PersonaId, string>> = {
+    ...(prevMatch?.cachedByPersona ?? {}),
+  };
+  if (prevMatch?.cachedMarkdown && !mergedByPersona.hyunmuk) {
+    mergedByPersona.hyunmuk = prevMatch.cachedMarkdown;
   }
+  if (cachedMarkdown) {
+    mergedByPersona[personaId] = cachedMarkdown;
+  }
+
+  nextSlot.cachedByPersona = mergedByPersona;
+  nextSlot.cachedMarkdown = mergedByPersona.hyunmuk ?? prevMatch?.cachedMarkdown;
+  nextSlot.lastPersonaId = personaId;
 
   const filtered = existing.filter((item) => item.id !== nextSlot.id);
   const updated = [nextSlot, ...filtered].slice(0, MAX_RECENT_SLOTS);

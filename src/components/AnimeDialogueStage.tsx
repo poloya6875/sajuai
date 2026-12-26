@@ -13,17 +13,22 @@ import {
   Pressable,
 } from 'react-native';
 
+import { PersonaId } from '../personas/personaTypes';
+import {
+  getPersonaConfig,
+  PERSONA_ORDER,
+  PERSONA_REGISTRY,
+} from '../personas/personaRegistry';
+
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
-const IMG_IDLE = require('../../assets/characters/master_hero.jpg');
-const IMG_SIGH = require('../../assets/characters/master_sigh_smirk.jpg');
-const IMG_ANALYZING = require('../../assets/characters/master_analyzing.jpg');
-const IMG_ROAST = require('../../assets/characters/master_roast_avatar.jpg');
 
 export type HyunmukMood = 'idle' | 'sigh' | 'analyzing' | 'roast';
 
 interface Props {
+  personaId?: PersonaId;
+  onSelectPersona?: (id: PersonaId) => void;
   mood: HyunmukMood;
   isSpeaking: boolean;
   isPreparingVoice?: boolean;
@@ -46,21 +51,9 @@ interface Props {
   onToggleCollapse?: () => void;
 }
 
-const MOOD_IMAGES: Record<HyunmukMood, ReturnType<typeof require>> = {
-  idle: IMG_IDLE,
-  sigh: IMG_SIGH,
-  analyzing: IMG_ANALYZING,
-  roast: IMG_ROAST,
-};
-
-const MOOD_LABELS: Record<HyunmukMood, { text: string; color: string }> = {
-  idle: { text: '신안(神眼) 탐색', color: '#F3CF7A' },
-  sigh: { text: '혀를 차며 한심해함', color: '#FB923C' },
-  analyzing: { text: '천기·지장간 해부 중', color: '#38BDF8' },
-  roast: { text: '🔥 신내림 팩폭 공수', color: '#FF3358' },
-};
-
 export const AnimeDialogueStage: React.FC<Props> = ({
+  personaId = 'hyunmuk',
+  onSelectPersona,
   mood,
   isSpeaking,
   isPreparingVoice = false,
@@ -198,7 +191,16 @@ export const AnimeDialogueStage: React.FC<Props> = ({
     outputRange: [0, 0.9, 0.6, 0],
   });
 
-  const moodMeta = MOOD_LABELS[mood];
+  const persona = getPersonaConfig(personaId);
+  const moodImage =
+    mood === 'analyzing'
+      ? persona.portraits.analyzing
+      : mood === 'roast'
+        ? persona.portraits.highlight
+        : mood === 'sigh'
+          ? (persona.portraits.sigh ?? persona.portraits.idle)
+          : persona.portraits.idle;
+  const moodMeta = persona.copy.moodLabels[mood];
   const stageMinHeight = compactMode ? 220 : 284;
 
   // 삼점/통합 메뉴 팝오버 ("출생정보 | AI설정 | 리셋")
@@ -256,6 +258,48 @@ export const AnimeDialogueStage: React.FC<Props> = ({
               <Text style={styles.menuActionSub}>새 사주 보기</Text>
             </TouchableOpacity>
           </View>
+
+          {onSelectPersona && (
+            <View style={{ marginTop: 10, gap: 6 }}>
+              <Text style={{ color: '#94A3B8', fontSize: 11.5, fontWeight: '700' }}>
+                삼신당 선생님 전환 (같은 사주 교차 풀이)
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {PERSONA_ORDER.map((pid) => {
+                  const p = PERSONA_REGISTRY[pid];
+                  const active = pid === persona.id;
+                  return (
+                    <TouchableOpacity
+                      key={pid}
+                      style={[
+                        styles.menuLobbyBtn,
+                        {
+                          flex: 1,
+                          marginTop: 0,
+                          paddingVertical: 8,
+                          borderColor: active ? p.theme.primary : '#2A304A',
+                          backgroundColor: active ? p.theme.badgeBg : '#141828',
+                        },
+                      ]}
+                      onPress={() => {
+                        setMenuOpen(false);
+                        onSelectPersona(pid);
+                      }}
+                    >
+                      <Text
+                        style={[
+                          styles.menuLobbyBtnText,
+                          active && { color: p.theme.badgeText },
+                        ]}
+                      >
+                        {p.shortName} · {p.badgeTag.slice(0, 2)}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
 
           {(onOpenDailyFortune || onOpenCompatibility) && (
             <View style={{ flexDirection: 'row', gap: 8, marginTop: 10 }}>
@@ -337,12 +381,12 @@ export const AnimeDialogueStage: React.FC<Props> = ({
             activeOpacity={0.8}
           >
             <Image
-              source={MOOD_IMAGES[mood]}
+              source={moodImage}
               style={[styles.collapsedAvatar, { borderColor: moodMeta.color }]}
             />
             <View style={styles.collapsedTextCol}>
               <View style={styles.collapsedTitleRow}>
-                <Text style={styles.collapsedName}>현묵(玄墨)</Text>
+                <Text style={styles.collapsedName}>{persona.displayName}</Text>
                 {isPreparingVoice && !isSpeaking && (
                   <Text style={styles.preparingMiniTag}>⏳ 준비중</Text>
                 )}
@@ -431,7 +475,7 @@ export const AnimeDialogueStage: React.FC<Props> = ({
             <View style={styles.centerTitlePlaque}>
               <View style={[styles.moodDot, { backgroundColor: moodMeta.color }]} />
               <Text style={styles.centerTitleText} numberOfLines={1}>
-                일월성신 · 현묵 사주
+                {persona.copy.lobbyTitle}
               </Text>
             </View>
 
@@ -492,10 +536,11 @@ export const AnimeDialogueStage: React.FC<Props> = ({
             ]}
           >
             <Image
-              source={MOOD_IMAGES[mood]}
+              source={moodImage}
               style={[
                 styles.characterImg,
                 compactMode && { width: 156, height: 156, borderRadius: 78 },
+                { borderColor: persona.theme.primary },
                 mood === 'roast' && styles.characterImgRoast,
                 isAnalyzing && styles.characterImgAnalyzing,
               ]}
@@ -505,8 +550,18 @@ export const AnimeDialogueStage: React.FC<Props> = ({
 
           <View style={styles.vnCaptionPlate}>
             <View style={styles.vnNameRow}>
-              <View style={styles.vnNameBadge}>
-                <Text style={styles.vnNameText}>현묵 (玄墨)</Text>
+              <View
+                style={[
+                  styles.vnNameBadge,
+                  {
+                    backgroundColor: persona.theme.badgeBg,
+                    borderColor: persona.theme.primary,
+                  },
+                ]}
+              >
+                <Text style={[styles.vnNameText, { color: persona.theme.badgeText }]}>
+                  {persona.displayName}
+                </Text>
               </View>
               <Text style={[styles.vnMoodTag, { color: moodMeta.color }]} numberOfLines={1}>
                 • {statusBadgeText}

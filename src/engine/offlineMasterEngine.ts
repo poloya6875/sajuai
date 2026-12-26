@@ -1,5 +1,36 @@
 import { SajuAnalysisPacket, PillarDetail } from './sajuEngine';
 import { FiveElement } from './myungriTables';
+import { PersonaId } from '../personas/personaTypes';
+
+function applyPersonaOfflineWrap(text: string, personaId: PersonaId, isReport = false): string {
+  if (personaId === 'hyunmuk') return text;
+  if (personaId === 'seonnyeo') {
+    const softened = text
+      .replace(/최종\s*뼈\s*때리기/g, '선녀의 한 줄 축원')
+      .replace(/쯧…\s*/g, '마음이 많이 쓰이셨겠어요. ')
+      .replace(/허어,\s*이 사람아!\s*/g, '차분히 살펴드릴게요. ')
+      .replace(/하거라!/g, '해 보셔요.')
+      .replace(/하거라\./g, '해 보셔요.')
+      .replace(/란 말이다!/g, '라는 뜻이에요.')
+      .replace(/렷다!/g, '실 거예요.')
+      .replace(/렷다\./g, '실 거예요.');
+    return isReport
+      ? `🌙 *담월선녀가 달빛 아래 당신의 사주 여덟 글자를 조용히 어루만지며 풀어드리는 서신입니다.*\n\n${softened}`
+      : `달빛 아래 조용히 짚어드릴게요.\n\n${softened}`;
+  }
+  const flattered = text
+    .replace(/최종\s*뼈\s*때리기/g, '일랑의 극진한 한마디')
+    .replace(/쯧…\s*/g, '아이고 어르신! ')
+    .replace(/허어,\s*이 사람아!\s*/g, '황공하옵니다 어르신! ')
+    .replace(/하거라!/g, '하시옵소서!')
+    .replace(/하거라\./g, '하시옵소서!')
+    .replace(/란 말이다!/g, '이시옵니다!')
+    .replace(/렷다!/g, '올리겠사옵니다!')
+    .replace(/렷다\./g, '올리겠사옵니다!');
+  return isReport
+    ? `☀️ *일랑동자가 두 손 모아 정중히 받들어 올리는 어르신의 사주 상소문이옵니다!*\n\n${flattered}`
+    : `아이고 어르신! 소인이 귀한 원국을 받들어 아뢰옵건대,\n\n${flattered}`;
+}
 
 interface TenGodGroupStats {
   bigeop: number;   // 비견·겁재
@@ -115,7 +146,15 @@ const ELEMENT_REMEDY_TIP: Record<FiveElement, string> = {
  * 외부 서버 혼잡(402/429/503)이나 오프라인 상황에서도 에러 0%, 비용 0원으로
  * 만세력 원국 패킷 기반 8단계 초정밀 현묵 사주 감정서를 즉시 생성하는 마스터 엔진
  */
-export function buildMasterEightStageReport(packet: SajuAnalysisPacket): string {
+export function buildMasterEightStageReport(
+  packet: SajuAnalysisPacket,
+  personaId: PersonaId = 'hyunmuk'
+): string {
+  const report = buildHyunmukEightStageReportCore(packet);
+  return applyPersonaOfflineWrap(report, personaId, true);
+}
+
+function buildHyunmukEightStageReportCore(packet: SajuAnalysisPacket): string {
   const { input, pillars, structure, interactions, daeunList, currentDaeun, seunList, solarTimeAudit, jieQiAudit } = packet;
   const dayStemKo = pillars.day.stem.ko;
   const stemRoast = STEM_CHARACTER_ROAST[dayStemKo] ?? STEM_CHARACTER_ROAST['갑'];
@@ -341,6 +380,16 @@ function pickUnseenVariant(
  * 절대 같은 말을 반복하지 않고 즉답하는 현묵 도사 로컬 대화 엔진
  */
 export function buildMasterFollowupReply(
+  packet: SajuAnalysisPacket,
+  question: string,
+  history: { role: 'user' | 'assistant'; text: string }[] = [],
+  personaId: PersonaId = 'hyunmuk'
+): string {
+  const reply = buildHyunmukFollowupCore(packet, question, history);
+  return applyPersonaOfflineWrap(reply, personaId, false);
+}
+
+function buildHyunmukFollowupCore(
   packet: SajuAnalysisPacket,
   question: string,
   history: { role: 'user' | 'assistant'; text: string }[] = []

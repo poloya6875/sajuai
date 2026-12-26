@@ -12,21 +12,31 @@ import {
   Platform,
   Linking,
 } from 'react-native';
-import { DEMO_PRESET_SLOTS, SavedSajuSlot } from '../services/recentSajuStorage';
+import {
+  DEMO_PRESET_SLOTS,
+  getSlotMarkdownForPersona,
+  SavedSajuSlot,
+} from '../services/recentSajuStorage';
 import { IntroVideoStage } from './IntroVideoStage';
+import { PersonaId } from '../personas/personaTypes';
+import {
+  getPersonaConfig,
+  PERSONA_ORDER,
+  PERSONA_REGISTRY,
+} from '../personas/personaRegistry';
 
 const USE_NATIVE_DRIVER = Platform.OS !== 'web';
 
 const IMG_STUDIO_LOGO = require('../../assets/characters/commute_studio_logo.jpg');
 const IMG_BG = require('../../assets/characters/shrine_stage_bg.jpg');
-const IMG_HERO = require('../../assets/characters/master_hero.jpg');
-const IMG_AVATAR = require('../../assets/characters/master_roast_avatar.jpg');
 
 type IntroPhase = 'studio_logo' | 'cinematic_video' | 'game_title';
 
 interface Props {
   recentSlots: SavedSajuSlot[];
   initialPhase?: IntroPhase;
+  activePersonaId?: PersonaId;
+  onSelectPersona?: (id: PersonaId) => void;
   onPressStartNew: () => void;
   onSelectSlot: (slot: SavedSajuSlot) => void;
   onDeleteSlot: (slotId: string) => void;
@@ -37,12 +47,15 @@ interface Props {
 export const GameIntroAndLobby: React.FC<Props> = ({
   recentSlots,
   initialPhase = 'studio_logo',
+  activePersonaId = 'hyunmuk',
+  onSelectPersona,
   onPressStartNew,
   onSelectSlot,
   onDeleteSlot,
   onOpenDailyFortune,
   onOpenCompatibility,
 }) => {
+  const activePersona = getPersonaConfig(activePersonaId);
   const [phase, setPhase] = useState<IntroPhase>(initialPhase);
   const [audioUnlocked, setAudioUnlocked] = useState<boolean>(false);
   const [videoRatio, setVideoRatio] = useState<number>(0);
@@ -303,39 +316,112 @@ export const GameIntroAndLobby: React.FC<Props> = ({
             </TouchableOpacity>
           </View>
 
-          {/* 중앙 현묵 히어로 & 회전 천문 링 + 일월성신(日月星神) 타이틀 로고 */}
+          {/* 중앙 선택 캐릭터 히어로 & 회전 천문 링 + 일월성신(日月星神) 타이틀 로고 */}
           <View style={styles.heroShowcase}>
             <Animated.View
               pointerEvents="none"
-              style={[styles.lobbyWheel, { transform: [{ rotate: spinDeg }] }]}
+              style={[
+                styles.lobbyWheel,
+                {
+                  borderColor: `${activePersona.theme.ringColor}66`,
+                  transform: [{ rotate: spinDeg }],
+                },
+              ]}
             >
-              <View style={styles.lobbyWheelInner} />
+              <View
+                style={[
+                  styles.lobbyWheelInner,
+                  { borderColor: `${activePersona.theme.ringColor}44` },
+                ]}
+              />
             </Animated.View>
 
             <Animated.View style={{ transform: [{ translateY: heroFloat }] }}>
-              <Image source={IMG_HERO} style={styles.lobbyHeroPortrait} />
+              <Image
+                source={activePersona.portraits.idle}
+                style={[
+                  styles.lobbyHeroPortrait,
+                  { borderColor: activePersona.theme.primary },
+                ]}
+              />
             </Animated.View>
 
             <View style={styles.titlePlaque}>
-              <Text style={styles.gameGenreTag}>日月星神 · 보이스 사주 신당 RPG</Text>
-              <Text style={styles.gameMainTitle}>일월성신 : 현묵</Text>
-              <Text style={styles.gameSubTitle}>초정밀 사주 HARD ROAST</Text>
+              <Text style={[styles.gameGenreTag, { color: activePersona.theme.primary }]}>
+                {activePersona.copy.lobbyGenreTag}
+              </Text>
+              <Text style={styles.gameMainTitle}>{activePersona.copy.lobbyTitle}</Text>
+              <Text style={styles.gameSubTitle}>{activePersona.copy.lobbySubTitle}</Text>
+              <Text style={styles.personaPitchQuote}>
+                “{activePersona.oneLinePitch}”
+              </Text>
             </View>
           </View>
+
+          {/* 일월성신 3인 신당 캐릭터 1-Tap 선택 도크 */}
+          {onSelectPersona && (
+            <View style={styles.personaDockRow}>
+              {PERSONA_ORDER.map((pid) => {
+                const p = PERSONA_REGISTRY[pid];
+                const selected = pid === activePersona.id;
+                return (
+                  <TouchableOpacity
+                    key={pid}
+                    style={[
+                      styles.personaDockCard,
+                      selected && {
+                        borderColor: p.theme.primary,
+                        backgroundColor: p.theme.badgeBg,
+                      },
+                    ]}
+                    activeOpacity={0.84}
+                    onPress={() => onSelectPersona(pid)}
+                  >
+                    <Image
+                      source={p.portraits.idle}
+                      style={[
+                        styles.personaDockAvatar,
+                        selected && { borderColor: p.theme.primary, borderWidth: 2 },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.personaDockName,
+                        selected && { color: p.theme.badgeText },
+                      ]}
+                    >
+                      {p.shortName}
+                    </Text>
+                    <Text style={styles.personaDockTag}>{p.badgeTag}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
 
           {/* 메인 게임 시작 버튼 (PRESS START!) */}
           <Animated.View style={{ width: '100%', transform: [{ scale: ctaPulse }] }}>
             <TouchableOpacity
-              style={styles.pressStartBtn}
+              style={[
+                styles.pressStartBtn,
+                { borderColor: activePersona.theme.primary },
+              ]}
               onPress={onPressStartNew}
               activeOpacity={0.86}
             >
-              <Animated.Text style={[styles.pressStartBlink, { opacity: pressBlink }]}>
+              <Animated.Text
+                style={[
+                  styles.pressStartBlink,
+                  { color: activePersona.theme.primary, opacity: pressBlink },
+                ]}
+              >
                 ▶ PRESS START ◀
               </Animated.Text>
-              <Text style={styles.pressStartMainText}>🔥 신당 문 열고 새 사주 보기</Text>
+              <Text style={styles.pressStartMainText}>
+                {activePersona.copy.pressStartMain}
+              </Text>
               <Text style={styles.pressStartSubText}>
-                현묵 도사와 육성 대화로 생년월일시 입력 시작
+                {activePersona.copy.pressStartSub}
               </Text>
             </TouchableOpacity>
           </Animated.View>
@@ -409,14 +495,14 @@ export const GameIntroAndLobby: React.FC<Props> = ({
                       </Text>
                     </View>
 
-                    <Image source={IMG_AVATAR} style={styles.slotMiniAvatar} />
+                    <Image source={activePersona.portraits.highlight} style={styles.slotMiniAvatar} />
 
                     <View style={styles.slotInfoCol}>
                       <View style={styles.slotTopLine}>
                         <Text style={styles.slotGanjiText} numberOfLines={1}>
                           {slot.ganjiBadge}
                         </Text>
-                        {slot.cachedMarkdown && (
+                        {getSlotMarkdownForPersona(slot, activePersona.id) && (
                           <Text style={styles.instantSavedTag}>⚡ 즉시열람</Text>
                         )}
                       </View>
@@ -874,5 +960,46 @@ const styles = StyleSheet.create({
     color: '#64748B',
     fontSize: 11,
     textDecorationLine: 'underline',
+  },
+  personaPitchQuote: {
+    color: '#CBD5E1',
+    fontSize: 12.5,
+    fontWeight: '600',
+    textAlign: 'center',
+    marginTop: 4,
+    paddingHorizontal: 10,
+  },
+  personaDockRow: {
+    flexDirection: 'row',
+    width: '100%',
+    gap: 8,
+  },
+  personaDockCard: {
+    flex: 1,
+    alignItems: 'center',
+    backgroundColor: 'rgba(18, 22, 38, 0.88)',
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 6,
+    borderWidth: 1,
+    borderColor: '#2B3250',
+    gap: 4,
+  },
+  personaDockAvatar: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    borderWidth: 1,
+    borderColor: '#3B4468',
+  },
+  personaDockName: {
+    color: '#E2E8F0',
+    fontSize: 13,
+    fontWeight: '900',
+  },
+  personaDockTag: {
+    color: '#94A3B8',
+    fontSize: 10.5,
+    fontWeight: '700',
   },
 });
