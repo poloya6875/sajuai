@@ -136,10 +136,16 @@ export const CompatibilityModal: React.FC<Props> = ({
     timersRef.current = [];
   };
 
+  // 로비→신당 전환 시 로비 트리의 이 모달이 언마운트되므로, 자기 음성일 때만 끊어야 신당 첫 오프닝 음성을 죽이지 않는다
+  const speakingRef = useRef<boolean>(false);
+  useEffect(() => {
+    speakingRef.current = speaking;
+  }, [speaking]);
+
   useEffect(() => {
     return () => {
       clearAllTimers();
-      void stopHyunmukSpeech();
+      if (speakingRef.current) void stopHyunmukSpeech();
     };
   }, []);
 

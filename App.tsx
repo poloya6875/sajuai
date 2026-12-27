@@ -321,7 +321,7 @@ export default function App() {
   ) => {
     const pid = personaOverride ?? activePersonaId;
     setActiveVoiceMsgId(msgId);
-    setVoicePhase('playing');
+    setVoicePhase('loading'); // 실제 재생 확인(onStart) 전까지는 '준비 중'
     void speakHyunmukLine(text, {
       clipId,
       personaId: pid,

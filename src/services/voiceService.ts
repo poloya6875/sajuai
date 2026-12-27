@@ -262,6 +262,9 @@ function playAudioSource(
         }
         if (status.playing && !started) {
           started = true;
+          // 실제 재생 시작 → 시작 대기 타이머를 최대 길이 안전 타이머로 교체
+          if (safetyTimer) clearTimeout(safetyTimer);
+          safetyTimer = setTimeout(() => finishCleanly(true), 120000);
           callbacks?.onStart?.();
         }
         if (status.error) {
@@ -271,12 +274,11 @@ function playAudioSource(
         }
       });
 
-      callbacks?.onStart?.();
+      // onStart는 위 리스너에서 status.playing 확인 후에만 호출 (가짜 '발화 중' 방지)
       player.play();
 
-      safetyTimer = setTimeout(() => {
-        if (!finished) finishCleanly(true);
-      }, 120000);
+      // 오디오 포커스 실패 등으로 네이티브가 조용히 재생을 포기하면 상태 이벤트가 오지 않으므로 UI를 풀어준다
+      safetyTimer = setTimeout(() => finishCleanly(false), 8000);
     } catch {
       callbacks?.onDone?.();
       resolve(false);
