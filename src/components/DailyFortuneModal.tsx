@@ -28,6 +28,27 @@ import {
 import { PersonaId } from '../personas/personaTypes';
 import { getPersonaConfig } from '../personas/personaRegistry';
 
+const PERSONA_DAILY_COPY: Record<
+  PersonaId,
+  { pickTarget: string; empty: string; alarmOff: string }
+> = {
+  hyunmuk: {
+    pickTarget: '누구의 오늘 일진을 짚어 주랴?',
+    empty: '먼저 생년월일시를 대고 사주부터 뽑아 오거라. 그래야 네 팔자에 맞춘 오늘의 일진을 짚어 줄 수 있다.',
+    alarmOff: '좋다, 오늘의 운세 알림은 껐다.',
+  },
+  seonnyeo: {
+    pickTarget: '누구의 오늘 하루를 살펴드릴까요?',
+    empty: '먼저 생년월일시를 들려주셔요. 사주를 살펴본 뒤, 당신께 꼭 맞춘 오늘의 일진 운세를 다정히 전해 드릴게요.',
+    alarmOff: '오늘의 운세 알림을 잠시 꺼 두었어요. 언제든 다시 찾아 주셔요.',
+  },
+  dongja: {
+    pickTarget: '누구 오늘 운세 봐줄까?',
+    empty: '먼저 생년월일시 알려 줘! 그럼 일랑이가 방울 흔들어서 오늘 운세 딱 맞춰 봐줄게~',
+    alarmOff: '알림 껐어! 보고 싶으면 언제든 다시 불러 줘~',
+  },
+};
+
 interface Props {
   visible: boolean;
   personaId?: PersonaId;
@@ -48,6 +69,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
   onClose,
 }) => {
   const persona = getPersonaConfig(personaId);
+  const copy = PERSONA_DAILY_COPY[persona.id];
   const [selectedId, setSelectedId] = useState<string>(
     packet ? '__current__' : recentSlots[0]?.id ?? '__current__'
   );
@@ -143,7 +165,8 @@ export const DailyFortuneModal: React.FC<Props> = ({
     const res = await scheduleDailyFortuneAlarm(h, m, iljuLabel);
     setSaving(false);
     onUpdateAlarm(res.setting);
-    setStatusMsg(res.message);
+    // 성공 안내는 캐릭터 말투로, 실패(권한 거부·오류) 안내는 서비스 원문 유지
+    setStatusMsg(res.ok ? persona.copy.alarmConfirmLine(formatAlarmTimeKo(h, m)) : res.message);
   };
 
   const handleTurnOff = async () => {
@@ -151,7 +174,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
     const next = await disableDailyFortuneAlarm();
     setSaving(false);
     onUpdateAlarm(next);
-    setStatusMsg('오늘의 운세 알림을 껐습니다.');
+    setStatusMsg(copy.alarmOff);
   };
 
   const handleClose = () => {
@@ -181,7 +204,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
             {/* 저장된 사주 목록에서 대상 선택 */}
             {(packet || recentSlots.length > 0) && (
               <View style={styles.targetBox}>
-                <Text style={styles.targetLabel}>누구의 오늘 운세를 볼까요?</Text>
+                <Text style={styles.targetLabel}>{copy.pickTarget}</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -310,7 +333,7 @@ export const DailyFortuneModal: React.FC<Props> = ({
             ) : (
               <View style={styles.sectionCard}>
                 <Text style={styles.secBody}>
-                  먼저 생년월일시를 입력해 사주를 확인하면 내 사주에 맞춘 오늘의 일진 운세를 볼 수 있습니다.
+                  {copy.empty}
                 </Text>
               </View>
             )}

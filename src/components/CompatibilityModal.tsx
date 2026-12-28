@@ -39,6 +39,42 @@ interface Props {
 
 type ModalPhase = 'input' | 'analyzing' | 'result';
 
+const PERSONA_COMPAT_COPY: Record<
+  PersonaId,
+  { analyzeLines: string[]; needA: string; needB: string; manualHint: string }
+> = {
+  hyunmuk: {
+    analyzeLines: [
+      '두 사람의 일간과 배우자궁을 펼쳐 보는 중이다...',
+      '오행의 합(合)과 충(沖), 원진살을 대조하는 중이다...',
+      '좋다. 두 사람 인연의 결이 선명히 잡혔다!',
+    ],
+    needA: '먼저 네 기준 사주부터 골라 오거라.',
+    needB: '상대방 생년월일(양력 1920~2026년)을 똑바로 대거라.',
+    manualHint: '상대방 양력 생년월일과 성별을 대보거라',
+  },
+  seonnyeo: {
+    analyzeLines: [
+      '두 분의 일간과 배우자궁을 조용히 펼쳐 보고 있어요...',
+      '오행의 합(合)과 충(沖), 원진의 결을 하나하나 살피고 있어요...',
+      '두 분 인연의 결이 고이 비쳐 왔어요.',
+    ],
+    needA: '먼저 기준이 될 내 사주를 골라 주셔요.',
+    needB: '상대분의 생년월일(양력 1920~2026년)을 다시 한 번 살펴 주셔요.',
+    manualHint: '상대분의 양력 생년월일과 성별을 알려 주셔요',
+  },
+  dongja: {
+    analyzeLines: [
+      '딸랑딸랑~ 둘의 일간이랑 마음 자리 펼쳐 보는 중이야!',
+      '합(合)인지 충(沖)인지 방울 흔들면서 콕콕 보는 중~',
+      '우와, 다 보였어! 둘이 어떤 사이인지 일랑이가 알아냈지롱!',
+    ],
+    needA: '먼저 누구 사주로 볼지 골라 줘!',
+    needB: '상대방 생일(양력 1920~2026년)을 다시 잘 넣어 줘~',
+    manualHint: '상대방 양력 생일이랑 남자인지 여자인지 알려 줘!',
+  },
+};
+
 function buildPersonaVerdictQuote(
   personaId: PersonaId,
   score: number,
@@ -50,7 +86,7 @@ function buildPersonaVerdictQuote(
       return `${dayA}일주와 ${dayB}일주가 서로의 빈자리를 다정히 채워주는 참 고운 인연이에요. 함께할수록 마음이 편안해질 거예요.`;
     }
     if (score >= 74) {
-      return `따뜻하게 이어지는 좋은 궁합이에요. 가까워질수록 서운한 마음만 쌓아두지 않고 부드럽게 나누시면 오래 빛날 인연입니다.`;
+      return `따뜻하게 이어지는 좋은 궁합이에요. 가까워질수록 서운한 마음만 쌓아두지 않고 부드럽게 나누시면 오래 빛날 인연이에요.`;
     }
     if (score >= 62) {
       return `서로 다른 계절을 품고 있어 가끔 엇갈릴 순 있지만, 그래서 더 마음이 향하는 인연이에요. 다름을 존중해 주셔요.`;
@@ -119,11 +155,26 @@ export const CompatibilityModal: React.FC<Props> = ({
   // 분석 연출 & 결과 상태
   const [analyzeStep, setAnalyzeStep] = useState<number>(0);
   const [speaking, setSpeaking] = useState<boolean>(false);
-  const [resultBundle, setResultBundle] = useState<{
+  const [resultPackets, setResultPackets] = useState<{
+    packetA: SajuAnalysisPacket;
+    packetB: SajuAnalysisPacket;
+  } | null>(null);
+  // 결과 화면에서 캐릭터를 바꿔도 즉시 그 캐릭터 말투로 다시 풀이되도록 personaId 기준으로 재계산
+  const resultBundle = useMemo<{
     packetA: SajuAnalysisPacket;
     packetB: SajuAnalysisPacket;
     compat: CompatibilityReport;
-  } | null>(null);
+  } | null>(
+    () =>
+      resultPackets
+        ? {
+            ...resultPackets,
+            compat: computeSajuCompatibility(resultPackets.packetA, resultPackets.packetB, personaId),
+          }
+        : null,
+    [resultPackets, personaId]
+  );
+  const copy = PERSONA_COMPAT_COPY[persona.id];
 
   const [pulseAnim] = useState(() => new Animated.Value(1));
   const [revealOpacity] = useState(() => new Animated.Value(0));
@@ -248,22 +299,18 @@ export const CompatibilityModal: React.FC<Props> = ({
   const handleRunCompatibility = () => {
     Keyboard.dismiss();
     if (!resolvedPacketA) {
-      setManualErr('먼저 내 기준 사주를 선택해 주세요.');
+      setManualErr(copy.needA);
       return;
     }
     const packetB = resolvePacketB();
     if (!packetB) {
-      setManualErr('상대방 생년월일(양력 1920~2026년)을 정확히 입력해 주세요.');
+      setManualErr(copy.needB);
       return;
     }
     setManualErr(null);
 
-    const compat = computeSajuCompatibility(resolvedPacketA, packetB);
-    setResultBundle({
-      packetA: resolvedPacketA,
-      packetB,
-      compat,
-    });
+    const compat = computeSajuCompatibility(resolvedPacketA, packetB, persona.id);
+    setResultPackets({ packetA: resolvedPacketA, packetB });
 
     clearAllTimers();
     setAnalyzeStep(0);
@@ -330,11 +377,7 @@ export const CompatibilityModal: React.FC<Props> = ({
     onClose();
   };
 
-  const analyzeLines = [
-    '두 사람의 일간과 배우자궁을 펼쳐 보는 중이다...',
-    '오행의 합(合)과 충(沖), 원진살을 대조하는 중...',
-    '좋다. 두 사람 인연의 결이 선명히 잡혔다!',
-  ];
+  const analyzeLines = copy.analyzeLines;
 
   if (!visible) return null;
 
@@ -504,7 +547,7 @@ export const CompatibilityModal: React.FC<Props> = ({
                 ) : (
                   <View style={{ gap: 8 }}>
                     <Text style={styles.manualHint}>
-                      상대방 양력 생년월일과 성별을 입력하세요
+                      {copy.manualHint}
                     </Text>
                     <View style={styles.manualRow}>
                       <TextInput
