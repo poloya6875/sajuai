@@ -39,7 +39,7 @@ export interface DirectProviderMeta {
 export const DIRECT_PROVIDERS: DirectProviderMeta[] = [
   {
     id: 'free',
-    name: '✨ 현묵 기본 무료 AI',
+    name: '✨ 일월성신 기본 무료 AI',
     badge: '기본 탑재 · 평생 0원',
     accentColor: '#D4AF37',
     desc: '아무 설정이나 로그인 없이 터치 한 번으로 즉시 작동하는 기본 사주 추론 엔진',
@@ -67,7 +67,7 @@ export const DIRECT_PROVIDERS: DirectProviderMeta[] = [
   {
     id: 'claude',
     name: '🟠 Anthropic 클로드 (Claude Sonnet 4)',
-    badge: '매운맛 문장력 최강',
+    badge: '감정서 문장력 최강',
     accentColor: '#D97757',
     desc: '본인의 Anthropic API 키를 등록하면 정품 Claude Sonnet 4가 신당 감정서를 직접 집필합니다.',
     keyPlaceholder: 'sk-ant-... (Anthropic API 키 붙여넣기)',
@@ -77,9 +77,9 @@ export const DIRECT_PROVIDERS: DirectProviderMeta[] = [
   {
     id: 'grok',
     name: '⚫ xAI 그록 (Grok 3)',
-    badge: '노필터 매운맛 특화',
+    badge: '직설·개성 화법 특화',
     accentColor: '#E2E8F0',
-    desc: '본인의 xAI API 키를 등록하면 거침없는 입담의 Grok 모델이 사주를 직설 해부합니다.',
+    desc: '본인의 xAI API 키를 등록하면 개성 강한 Grok 모델이 선택한 캐릭터 화법으로 사주를 깊이 풀이합니다.',
     keyPlaceholder: 'xai-... (xAI Grok API 키 붙여넣기)',
     keyPortalUrl: 'https://console.x.ai/',
     keyPortalLabel: '🔑 xAI Grok 공식 콘솔 열기 ↗',
@@ -127,8 +127,8 @@ export const EXTERNAL_AI_BRIDGES: ExternalBridgeTarget[] = [
   {
     id: 'grok',
     name: '그록 (xAI Grok)',
-    badge: '⚡ 자동 입력 · 노필터 팩폭',
-    subtitle: '거침없는 그록 입력창에 내 사주 데이터가 자동으로 채워집니다!',
+    badge: '⚡ 자동 입력 · 직설 화법',
+    subtitle: '그록 입력창에 내 사주 데이터가 자동으로 채워집니다!',
     accentColor: '#E2E8F0',
     baseUrl: 'https://grok.com/',
     supportsAutoQueryParam: true,

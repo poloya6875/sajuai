@@ -93,14 +93,14 @@ export const AiSettingsModal: React.FC<Props> = ({
       return;
     }
     await Clipboard.setStringAsync(prompts.combinedForBridge);
-    flashNotice('✅ 초정밀 만세력 + 현묵 8단계 전체 프롬프트가 복사되었습니다!');
+    flashNotice('✅ 초정밀 만세력 + 일월성신 8단계 전체 프롬프트가 복사되었습니다!');
   };
 
   const handlePasteFromClipboard = async () => {
     const clip = await Clipboard.getStringAsync();
     if (clip && clip.trim().length > 40) {
       onImportExternalMarkdown(clip);
-      flashNotice('🔥 외부 AI 답변을 현묵 감정서 카드로 적용했습니다!');
+      flashNotice('🔥 외부 AI 답변을 일월성신 감정서 카드로 적용했습니다!');
       setTimeout(() => onClose(), 650);
     } else {
       setShowPasteBox(true);
@@ -163,7 +163,7 @@ export const AiSettingsModal: React.FC<Props> = ({
                   <Text style={{ color: '#F3CF7A', fontWeight: '800' }}>
                     챗GPT · 클로드 · 제미나이 · 그록 · 뮤즈
                   </Text>{' '}
-                  앱으로 정밀 만세력 데이터를 바로 쏘고 답변만 복사해 오면 현묵 감정서 카드로 입혀집니다!
+                  앱으로 정밀 만세력 데이터를 바로 쏘고 답변만 복사해 오면 일월성신 감정서 카드로 입혀집니다!
                 </Text>
 
                 <View style={styles.bridgeList}>
